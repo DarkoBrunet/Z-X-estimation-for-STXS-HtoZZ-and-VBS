@@ -30,6 +30,7 @@ from analyzeZX import (
 # Fill variables produced by one stage-1 campaign. Each name is a separate
 # Condor submit (Hist_*_<var>_*.root). There is no sideband variable.
 STAGE_VARIABLES = ("ptl3", "mZ1", "mEt")
+DIAGNOSTIC_VARIABLES = ("ptl3wide",)
 
 
 def _eos_url(path):
@@ -181,10 +182,10 @@ def stage_variables(requested):
     """Return the variables to run. 'all' is ptl3, mZ1, mEt."""
     if requested in (None, "", "all"):
         return list(STAGE_VARIABLES)
-    if requested not in STAGE_VARIABLES:
+    if requested not in STAGE_VARIABLES + DIAGNOSTIC_VARIABLES:
         raise ValueError(
             "Unknown variable %s (allowed: %s or all)"
-            % (requested, ", ".join(STAGE_VARIABLES))
+            % (requested, ", ".join(STAGE_VARIABLES + DIAGNOSTIC_VARIABLES))
         )
     return [requested]
 

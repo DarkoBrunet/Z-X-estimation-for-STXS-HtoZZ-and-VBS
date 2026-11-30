@@ -1355,12 +1355,14 @@ def PlotNDProcess(Type, VarP, jet_tag=None):
         entry.SetMarkerStyle(21)
         entry.SetMarkerSize(1)
         entry.SetTextFont(62)
-        if VarP in ("ptl3", "mZ1"):
+        if VarP in ("ptl3", "mZ1", "ptl3wide", "mEt"):
             mode_label = "VBS" if VBS else "HtoZZ"
             entry = leg.AddEntry(
                 ROOT.nullptr, mode_label + " Z+1L: " + ND_JET_LABELS[jet_tag], ""
             )
             entry.SetTextFont(42)
+            if VarP in ("ptl3wide", "mEt"):
+                leg.AddEntry(ROOT.nullptr, "No Z-mass window or MET cut", "")
         entry=leg.AddEntry(ROOT.nullptr,"Data","LP")
         entry.SetLineColor(1)
         entry.SetLineStyle(1)
@@ -1457,14 +1459,17 @@ def PlotNDProcess(Type, VarP, jet_tag=None):
                     dataPlot.GetYaxis().SetTitle("Events/3 GeV")
                 if (VarP=="mZ1"):
                     dataPlot.GetXaxis().SetTitle("m_{Z_{1}} (GeV)")
-                if (VarP=="mEt"):
+                if (VarP == "mEt"):
                     dataPlot.GetYaxis().SetTitle("Events/5 GeV")
-                if (VarP=="mEt"):
+                if (VarP == "mEt"):
                     dataPlot.GetXaxis().SetTitle("E_{T_{miss}} (GeV)")
-                if (VarP=="ptl3"):
+                if (VarP in ("ptl3", "ptl3wide")):
+                    if VarP == "ptl3wide":
+                        dataPlot.GetXaxis().SetTitle("p_{T}^{l3} [GeV]")
+                        dataPlot.GetYaxis().SetTitle("Events / bin")
                     dataPlot.GetXaxis().SetRangeUser(5,80)
                     dataPlot.SetMinimum(0)
-                if (VarP=="mEt"):
+                if (VarP == "mEt"):
                     dataPlot.GetXaxis().SetRangeUser(0,50)
                     dataPlot.GetYaxis().SetRangeUser(0,1.5*dataPlot.GetMaximum())
                 
@@ -1618,12 +1623,14 @@ def PlotNDMatched(Type, VarP, jet_tag=None):
         entry.SetMarkerStyle(21)
         entry.SetMarkerSize(1)
         entry.SetTextFont(62)
-        if VarP in ("ptl3", "mZ1"):
+        if VarP in ("ptl3", "mZ1", "ptl3wide", "mEt"):
             mode_label = "VBS" if VBS else "HtoZZ"
             entry = leg.AddEntry(
                 ROOT.nullptr, mode_label + " Z+1L: " + ND_JET_LABELS[jet_tag], ""
             )
             entry.SetTextFont(42)
+            if VarP in ("ptl3wide", "mEt"):
+                leg.AddEntry(ROOT.nullptr, "No Z-mass window or MET cut", "")
         
         _file1 = ROOT.TFile(_nd_process_hist_path(VarP, "Data", jet_tag), "READ")
 
@@ -1656,14 +1663,17 @@ def PlotNDMatched(Type, VarP, jet_tag=None):
             dataPlot.GetYaxis().SetTitle("Events/3 GeV")
         if (VarP=="mZ1"):
             dataPlot.GetXaxis().SetTitle("m_{Z_{1}} (GeV)")
-        if (VarP=="mEt"):
+        if (VarP == "mEt"):
             dataPlot.GetYaxis().SetTitle("Events/5 GeV")
-        if (VarP=="mEt"):
+        if (VarP == "mEt"):
             dataPlot.GetXaxis().SetTitle("E_{T_{miss}} (GeV)")
-        if (VarP=="ptl3"):
+        if (VarP in ("ptl3", "ptl3wide")):
+            if VarP == "ptl3wide":
+                dataPlot.GetXaxis().SetTitle("p_{T}^{l3} [GeV]")
+                dataPlot.GetYaxis().SetTitle("Events / bin")
             dataPlot.GetXaxis().SetRangeUser(5,80)
             dataPlot.SetMinimum(0)
-        if (VarP=="mEt"):
+        if (VarP == "mEt"):
             dataPlot.GetXaxis().SetRangeUser(0,50)
             dataPlot.GetYaxis().SetRangeUser(0,1.5*dataPlot.GetMaximum())
         
@@ -1675,7 +1685,7 @@ def PlotNDMatched(Type, VarP, jet_tag=None):
         if (VarP=="mZ1"):
             dataPlot.GetYaxis().SetTitle("Events/3 GeV")
             dataPlot.GetXaxis().SetTitle("m_{Z_{1}} (GeV)")
-        if (VarP=="mEt"):
+        if (VarP == "mEt"):
             dataPlot.GetYaxis().SetTitle("Events/5 GeV")
             dataPlot.GetXaxis().SetTitle("E_{T_{miss}} (GeV)")
         
@@ -2118,7 +2128,7 @@ def PlotFRvsMZ1():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Draw Z+X analysis plots")
     parser.add_argument(
-        "--var", choices=("all", "ptl3", "mZ1", "mEt"), default="all",
+        "--var", choices=("all", "ptl3", "mZ1", "mEt", "ptl3wide"), default="all",
         help="Draw only this variable; mZ1/mEt do not read stage-2 outputs",
     )
     args = parser.parse_args()
@@ -2154,9 +2164,9 @@ if __name__ == "__main__":
         PlotNDMatched("n", var)
         PlotNDMatched("d", var)
         jet_tags = []
-        if var == "ptl3":
+        if var in ("ptl3", "ptl3wide"):
             jet_tags = [tag for tag, _min_jets, _max_jets in PTL3_JET_CATEGORIES]
-        elif var == "mZ1":
+        elif var in ("mZ1", "mEt"):
             jet_tags = [tag for tag, _min_jets, _max_jets in MZ1_JET_CATEGORIES]
         for jet_tag in jet_tags:
             if not os.path.isfile(_nd_process_hist_path(var, "Data", jet_tag)):
