@@ -1361,7 +1361,7 @@ def PlotNDProcess(Type, VarP, jet_tag=None):
                 ROOT.nullptr, mode_label + " Z+1L: " + ND_JET_LABELS[jet_tag], ""
             )
             entry.SetTextFont(42)
-            if VarP in ("ptl3wide", "mEt"):
+            if VarP == "ptl3wide":
                 leg.AddEntry(ROOT.nullptr, "No Z-mass window or MET cut", "")
         entry=leg.AddEntry(ROOT.nullptr,"Data","LP")
         entry.SetLineColor(1)
@@ -1629,7 +1629,7 @@ def PlotNDMatched(Type, VarP, jet_tag=None):
                 ROOT.nullptr, mode_label + " Z+1L: " + ND_JET_LABELS[jet_tag], ""
             )
             entry.SetTextFont(42)
-            if VarP in ("ptl3wide", "mEt"):
+            if VarP == "ptl3wide":
                 leg.AddEntry(ROOT.nullptr, "No Z-mass window or MET cut", "")
         
         _file1 = ROOT.TFile(_nd_process_hist_path(VarP, "Data", jet_tag), "READ")
