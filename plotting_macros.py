@@ -317,7 +317,7 @@ def CRPlot():
 
 
 
-def CRMatchPlot():
+def CRMatchPlot(sample=None):
     histName = ["2P2F","2P2F4e","2P2F4mu","2P2F2e2mu","2P2F2mu2e","3P1F","3P1F4e","3P1F4mu","3P1F2e2mu", "3P1F2mu2e"]
     dataName = ["2P2F","2P2F_4e","2P2F_4mu","2P2F_2e2mu","2P2F_2mu2e","3P1F","3P1F_4e","3P1F_4mu","3P1F_2e2mu", "3P1F_2mu2e"]
     Fillcolors = ["#AF0096","#91FFFF","#0000ff","#669965","#3CB371"]
@@ -355,7 +355,7 @@ def CRMatchPlot():
         leg_xl = 0.45
         leg_xr = 0.95
         leg_yt = 0.85
-        leg_yb = 0.48 if p > 4 else 0.52
+        leg_yb = (0.43 if p > 4 else 0.47) if sample else (0.48 if p > 4 else 0.52)
         leg = ROOT.TLegend(leg_xl,leg_yb,leg_xr,leg_yt)
         leg.SetBorderSize(0)
         leg.SetLineColor(1)
@@ -371,6 +371,8 @@ def CRMatchPlot():
         entry.SetMarkerStyle(21)
         entry.SetMarkerSize(1)
         entry.SetTextFont(62)
+        if sample:
+            leg.AddEntry(ROOT.nullptr, "MC sample: " + {"WZ": "WZ", "ZZ": "ZZ", "TT": "t#bar{t}", "DY50": "DY"}[sample], "")
         A = ROOT.THStack(StackTitle,StackTitle)
 
         dataPlot = _file1.Get("h1D_m4l_"+dataName[p])
@@ -388,11 +390,12 @@ def CRMatchPlot():
         _fileTT = ROOT.TFile("Hist_ID_"+variableN+"_TT.root", "READ")
         _fileDY = ROOT.TFile("Hist_ID_"+variableN+"_DY50.root", "READ")
 
-        histPlotC = _fileZZ.Get("h1D_m4l_Conv_"+histName[p]).Clone("h1D_m4l_Conv_"+histName[p]+"_sum")
+        source_files = {"ZZ": _fileZZ, "WZ": _fileWZ, "TT": _fileTT, "DY50": _fileDY}
+        selected_files = [source_files[sample]] if sample else list(source_files.values())
+        histPlotC = selected_files[0].Get("h1D_m4l_Conv_"+histName[p]).Clone("h1D_m4l_Conv_"+histName[p]+"_sum")
         histPlotC.SetDirectory(0)
-        histPlotC.Add(_fileWZ.Get("h1D_m4l_Conv_"+histName[p]))
-        histPlotC.Add(_fileTT.Get("h1D_m4l_Conv_"+histName[p]))
-        histPlotC.Add(_fileDY.Get("h1D_m4l_Conv_"+histName[p]))
+        for source_file in selected_files[1:]:
+            histPlotC.Add(source_file.Get("h1D_m4l_Conv_"+histName[p]))
         histPlotC.SetFillColor(30)
         histPlotC.SetLineColor(1)
         histPlotC.SetFillStyle(1001)
@@ -403,11 +406,10 @@ def CRMatchPlot():
         leg.AddEntry(histPlotC,"Conversions","F")
         A.Add(histPlotC)
         
-        histPlotP = _fileZZ.Get("h1D_m4l_Prom_"+histName[p]).Clone("h1D_m4l_Prom_"+histName[p]+"_sum")
+        histPlotP = selected_files[0].Get("h1D_m4l_Prom_"+histName[p]).Clone("h1D_m4l_Prom_"+histName[p]+"_sum")
         histPlotP.SetDirectory(0)
-        histPlotP.Add(_fileWZ.Get("h1D_m4l_Prom_"+histName[p]))
-        histPlotP.Add(_fileTT.Get("h1D_m4l_Prom_"+histName[p]))
-        histPlotP.Add(_fileDY.Get("h1D_m4l_Prom_"+histName[p]))
+        for source_file in selected_files[1:]:
+            histPlotP.Add(source_file.Get("h1D_m4l_Prom_"+histName[p]))
         histPlotP.SetFillColor(38)
         histPlotP.SetLineColor(1)
         histPlotP.SetFillStyle(1001)
@@ -417,11 +419,10 @@ def CRMatchPlot():
         leg.AddEntry(histPlotP,"Prompt","F")
         A.Add(histPlotP)
         
-        histPlotF = _fileZZ.Get("h1D_m4l_Fake_"+histName[p]).Clone("h1D_m4l_Fake_"+histName[p]+"_sum")
+        histPlotF = selected_files[0].Get("h1D_m4l_Fake_"+histName[p]).Clone("h1D_m4l_Fake_"+histName[p]+"_sum")
         histPlotF.SetDirectory(0)
-        histPlotF.Add(_fileWZ.Get("h1D_m4l_Fake_"+histName[p]))
-        histPlotF.Add(_fileTT.Get("h1D_m4l_Fake_"+histName[p]))
-        histPlotF.Add(_fileDY.Get("h1D_m4l_Fake_"+histName[p]))
+        for source_file in selected_files[1:]:
+            histPlotF.Add(source_file.Get("h1D_m4l_Fake_"+histName[p]))
         histPlotF.SetFillColor(46)
         histPlotF.SetLineColor(1)
         histPlotF.SetFillStyle(1001)
@@ -431,11 +432,10 @@ def CRMatchPlot():
         leg.AddEntry(histPlotF,"LF Fakes","F")
         A.Add(histPlotF)
         
-        histPlotBD = _fileZZ.Get("h1D_m4l_BDfake_"+histName[p]).Clone("h1D_m4l_BDfake_"+histName[p]+"_sum")
+        histPlotBD = selected_files[0].Get("h1D_m4l_BDfake_"+histName[p]).Clone("h1D_m4l_BDfake_"+histName[p]+"_sum")
         histPlotBD.SetDirectory(0)
-        histPlotBD.Add(_fileWZ.Get("h1D_m4l_BDfake_"+histName[p]))
-        histPlotBD.Add(_fileTT.Get("h1D_m4l_BDfake_"+histName[p]))
-        histPlotBD.Add(_fileDY.Get("h1D_m4l_BDfake_"+histName[p]))
+        for source_file in selected_files[1:]:
+            histPlotBD.Add(source_file.Get("h1D_m4l_BDfake_"+histName[p]))
         histPlotBD.SetFillColor(49)
         histPlotBD.SetLineColor(1)
         histPlotBD.SetFillStyle(1001)
@@ -465,7 +465,8 @@ def CRMatchPlot():
         dataPlot.GetZaxis().SetTitleSize(0.035)
         dataPlot.GetZaxis().SetTitleFont(42)
         
-        dataPlot.GetYaxis().SetRangeUser(0, 1.3 * dataPlot.GetMaximum())
+        stack_max = sum(h.GetMaximum() for h in (histPlotC, histPlotP, histPlotF, histPlotBD))
+        dataPlot.GetYaxis().SetRangeUser(0, 1.3 * max(dataPlot.GetMaximum(), stack_max) if sample else 1.3 * dataPlot.GetMaximum())
         dataPlot.Draw("e1 goff")
         A.Draw("hist same goff")
         dataPlot.Draw("same e1 goff")
@@ -508,8 +509,9 @@ def CRMatchPlot():
         tex3.SetLineWidth(2)
         tex3.Draw("goff")
         
-        c1.SaveAs(CR_PLOT_DIR + "/" + histName[p] + "_match_auto.pdf")
-        c1.SaveAs(CR_PLOT_DIR + "/" + histName[p] + "_match_auto.C")
+        output_name = histName[p] + "_match_auto" + ("_" + sample if sample else "")
+        c1.SaveAs(CR_PLOT_DIR + "/" + output_name + ".pdf")
+        c1.SaveAs(CR_PLOT_DIR + "/" + output_name + ".C")
 
         _fileZZ.Close()
         _fileWZ.Close()
@@ -2149,6 +2151,8 @@ if __name__ == "__main__":
     if args.var in ("all", "ptl3"):
         CRPlot()
         CRMatchPlot()
+        for sample in ("WZ", "DY50", "TT", "ZZ"):
+            CRMatchPlot(sample)
         SRInputPlot()
         SRTotalPlot()
         SRPlot()
