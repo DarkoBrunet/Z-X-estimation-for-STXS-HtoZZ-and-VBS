@@ -486,7 +486,7 @@ def CRMatchPlot(sample=None):
             histPlot1.SetLineWidth(2)
             histPlot1.SetFillStyle(4000)
             histPlot1.Smooth()
-            histPlot1.Draw("hist same goff")
+            histPlot1.Draw("hist E1 same goff")
             _fileD.Close()
             
 
@@ -2101,10 +2101,11 @@ def _plot_fr_vs_ptl3_variant(data_path, wz_path, out_suffix, tag):
         leg.SetTextFont(42)
         leg.SetTextSize(0.032)
         leg.SetHeader("#bf{pp #rightarrow Z + l_{loose}}" + tag)
-        leg.AddEntry(h_eb_data, lep_label + ", EB",            "LP")
-        leg.AddEntry(h_ee_data, lep_label + ", EE",            "LP")
-        leg.AddEntry(h_eb_wzr,  lep_label + ", EB WZ removed", "LP")
-        leg.AddEntry(h_ee_wzr,  lep_label + ", EE WZ removed", "LP")
+        barrel_label, endcap_label = ("MB", "ME") if lep_label == "muons" else ("EB", "EE")
+        leg.AddEntry(h_eb_data, lep_label + ", " + barrel_label, "LP")
+        leg.AddEntry(h_ee_data, lep_label + ", " + endcap_label, "LP")
+        leg.AddEntry(h_eb_wzr, lep_label + ", " + barrel_label + " WZ removed", "LP")
+        leg.AddEntry(h_ee_wzr, lep_label + ", " + endcap_label + " WZ removed", "LP")
         leg.Draw()
 
         tex_lumi = ROOT.TLatex(0.96, 0.94, "109.82 fb^{-1} (13.6 TeV)")
