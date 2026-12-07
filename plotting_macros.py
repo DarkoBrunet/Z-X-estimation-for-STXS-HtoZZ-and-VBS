@@ -78,7 +78,6 @@ def CRPlot():
     plotSize = 10
     variableN = "ptl3"
     for p in range(plotSize):
-        print( "Ulazi u plotting" ) 
         c1 = ROOT.TCanvas("c1_"+histName[p]+"_process", "myPlots",0,67,600,600)
         leg = ROOT.TLegend(0.45,0.5,1.05,0.85)
         leg.SetBorderSize(0)
@@ -475,6 +474,10 @@ def CRMatchPlot(sample=None):
             _fileD = ROOT.TFile(_resolve_estimate_file("estimateZXData"), "READ")
             histPlot1 = _fileD.Get("h1D_m4l_Add_"+dataName[p-5]).Clone("h1D_m4l_Add_"+dataName[p-5]+"_match")
             histPlot1.SetDirectory(0)
+            for process in ("ZZ", "WZ"):
+                process_file = ROOT.TFile("Hist_MC_" + variableN + "_" + process + ".root", "READ")
+                histPlot1.Add(process_file.Get("h1D_m4l_" + dataName[p]))
+                process_file.Close()
             print ("h1D_m4l_Add_"+dataName[p-5])
             print (histPlot1.Integral())
             leg.AddEntry(histPlot1,"2P2F contr smooth","F")
@@ -1925,6 +1928,88 @@ def PlotFRvsPtl3():
     ]
     for data_path, wz_path, out_suffix, tag in fr_variants:
         _plot_fr_vs_ptl3_variant(data_path, wz_path, out_suffix, tag)
+
+
+
+def PlotFRJetComparison():
+    """Compare FR jet selections using the leftover-prompt composition."""
+    import fr_composition_uncertainty as composition
+
+    tags = ((None, "Inclusive", ROOT.kBlack, 20),
+            ("eq0j", "Exactly 0 jets", ROOT.kBlue + 1, 21),
+            ("eq1j", "Exactly 1 jet", ROOT.kRed + 1, 22),
+            ("ge1j", "#geq1 jet", ROOT.kGreen + 2, 23),
+            ("ge2j", "#geq2 jets", ROOT.kMagenta + 1, 33))
+    regions = {"EB": "Electron barrel", "EE": "Electron endcap",
+               "MB": "Muon barrel", "ME": "Muon endcap"}
+    fr_names = {"EB": "Data_FRel_EB", "EE": "Data_FRel_EE",
+                "MB": "Data_FRmu_EB", "ME": "Data_FRmu_EE"}
+    out_dir = os.path.join(ANALYSIS_EOS_DIR, "FR_jet_comparison")
+    os.makedirs(out_dir, exist_ok=True)
+    curves = {(kind, region): [] for kind in ("data", "mc", "2P2F", "3P1F") for region in regions}
+    files = []
+    try:
+        def open_required(path):
+            f = ROOT.TFile.Open(path, "READ")
+            if not f or f.IsZombie():
+                raise RuntimeError("Cannot open " + path)
+            files.append(f)
+            return f
+
+        cr_files = [open_required(os.path.join(STAGE1_DIR, "Hist_ID_ptl3_%s.root" % sample))
+                    for sample in ("ZZ", "WZ", "TT", "DY50")]
+        for tag, label, color, marker in tags:
+            tag_label = tag or "nominal"
+            data_name = ("Hist_Data_ptl3_VBSFR_%s_WZremoved.root" % tag
+                         if tag else "Hist_Data_ptl3_WZremoved.root")
+            data_file = open_required(os.path.join(STAGE1_DIR, data_name))
+            source_files = [open_required(os.path.join(STAGE1_DIR,
+                ("Hist_ID_ptl3_VBSFR_%s_%s.root" % (tag, sample) if tag else
+                 "Hist_ID_ptl3_%s.root" % sample))) for sample in ("ZZ", "TT", "DY50")]
+            for region in regions:
+                hist = data_file.Get(fr_names[region])
+                if not hist:
+                    raise RuntimeError("Missing %s in %s" % (fr_names[region], data_name))
+                hist = hist.Clone("jetcompare_data_%s_%s" % (tag_label, region))
+                hist.SetDirectory(0)
+                curves["data", region].append((hist, label, color, marker))
+                z1l = composition._z1l_effective(source_files, composition.ALL_ORIGIN_KEYS,
+                                                    region, "jetcompare_" + tag_label)
+                curves["mc", region].append((z1l["z1l_fr"], label, color, marker))
+                for kind in ("2P2F", "3P1F"):
+                    mix = composition._build_cr_mix(cr_files, z1l["frs"], z1l["integrated"],
+                        z1l["variances"], kind, region, "jetcompare_" + tag_label,
+                        origin_keys=composition.ALL_ORIGIN_KEYS)
+                    curves[kind, region].append((mix["fr"], label, color, marker))
+
+        for (kind, region), items in curves.items():
+            canvas = ROOT.TCanvas("jetcompare_%s_%s" % (kind, region), "", 600, 600)
+            canvas.SetLeftMargin(0.15)
+            canvas.SetBottomMargin(0.13)
+            ROOT.gStyle.SetOptStat(0)
+            legend = ROOT.TLegend(0.53, 0.58, 0.93, 0.88)
+            legend.SetBorderSize(0)
+            legend.SetFillStyle(0)
+            legend.AddEntry(ROOT.nullptr, regions[region], "")
+            legend.AddEntry(ROOT.nullptr, {"data": "Data Z+1L, WZ subtracted", "mc": "MC Z+1L, WZ removed", "2P2F": "2P2F effective FR, leftover prompt", "3P1F": "3P1F effective FR, leftover prompt"}[kind], "")
+            ymax = max(hist.GetBinContent(i) + hist.GetBinError(i)
+                       for hist, _, _, _ in items for i in range(1, hist.GetNbinsX() + 1))
+            for index, (hist, label, color, marker) in enumerate(items):
+                hist.SetLineColor(color)
+                hist.SetMarkerColor(color)
+                hist.SetMarkerStyle(marker)
+                hist.SetTitle("")
+                hist.GetXaxis().SetTitle("p_{T}^{l3} (GeV)")
+                hist.GetYaxis().SetTitle("Fake rate")
+                hist.SetMinimum(0.0)
+                hist.SetMaximum(max(0.05, 1.4 * ymax))
+                hist.Draw("E1" if index == 0 else "E1 SAME")
+                legend.AddEntry(hist, label, "lep")
+            legend.Draw()
+            canvas.SaveAs(os.path.join(out_dir, "FR_jet_comparison_%s_%s.pdf" % (kind, region)))
+    finally:
+        for f in files:
+            f.Close()
 
 
 def _plot_fr_vs_ptl3_variant(data_path, wz_path, out_suffix, tag):
