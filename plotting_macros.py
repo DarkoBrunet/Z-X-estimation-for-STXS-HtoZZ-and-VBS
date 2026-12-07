@@ -2244,6 +2244,8 @@ if __name__ == "__main__":
         SRPlot()
         SRMatchPlot()
         PlotFRvsPtl3()
+        if VBS:
+            PlotFRJetComparison()
     if args.var in ("all", "mZ1"):
         PlotFRvsMZ1()
 
