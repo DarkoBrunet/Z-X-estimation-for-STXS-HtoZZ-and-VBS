@@ -2031,6 +2031,107 @@ def PlotFRJetComparison():
             f.Close()
 
 
+
+def PlotFRRegionComparison(mode=None):
+    """Compare WZ-subtracted Z+1L data and leftover-prompt CR effective FRs."""
+    import fr_composition_uncertainty as composition
+
+    mode = mode or ("VBS" if VBS else "HtoZZ")
+    if mode not in ("VBS", "HtoZZ"):
+        raise ValueError("Unknown analysis mode: " + str(mode))
+    archive = VBS_EOS_DIR if mode == "VBS" else HTOZZ_EOS_DIR
+    input_dir = os.path.join(archive, "ROOT_FILES" if mode == "VBS" else "stage1")
+    out_dir = os.path.join(archive, "FR_jet_comparison")
+    os.makedirs(out_dir, exist_ok=True)
+    tags = ((None, "Inclusive"), ("eq0j", "Exactly 0 jets"),
+            ("eq1j", "Exactly 1 jet"), ("ge1j", "#geq1 jet"),
+            ("ge2j", "#geq2 jets"))
+    regions = {"EB": ("Electron barrel", "Data_FRel_EB"),
+               "EE": ("Electron endcap", "Data_FRel_EE"),
+               "MB": ("Muon barrel", "Data_FRmu_EB"),
+               "ME": ("Muon endcap", "Data_FRmu_EE")}
+    curves = {}
+    files = []
+    def open_required(name):
+        path = os.path.join(input_dir, name)
+        f = ROOT.TFile.Open(path, "READ")
+        if not f or f.IsZombie():
+            raise RuntimeError("Cannot open " + path)
+        files.append(f)
+        return f
+
+    try:
+        cr_files = [open_required("Hist_ID_ptl3_%s.root" % sample)
+                    for sample in ("ZZ", "WZ", "TT", "DY50")]
+        for tag, label in tags:
+            tag_name = tag or "inclusive"
+            data_name = ("Hist_Data_ptl3_VBSFR_%s_WZremoved.root" % tag
+                         if tag else "Hist_Data_ptl3_WZremoved.root")
+            data_file = open_required(data_name)
+            source_files = [open_required(
+                "Hist_ID_ptl3_VBSFR_%s_%s.root" % (tag, sample) if tag else
+                "Hist_ID_ptl3_%s.root" % sample) for sample in ("ZZ", "TT", "DY50")]
+            for region, (_, data_name) in regions.items():
+                data = data_file.Get(data_name)
+                if not data:
+                    raise RuntimeError("Missing %s in %s" % (data_name, data_file.GetName()))
+                data = data.Clone("vbs_region_data_%s_%s" % (tag_name, region))
+                data.SetDirectory(0)
+                z1l = composition._z1l_effective(source_files, composition.ALL_ORIGIN_KEYS,
+                                                  region, "vbs_region_" + tag_name)
+                result = {"Z+1L data, WZ subtracted": data}
+                for kind in ("2P2F", "3P1F"):
+                    result[kind + " effective FR"] = composition._build_cr_mix(
+                        cr_files, z1l["frs"], z1l["integrated"], z1l["variances"],
+                        kind, region, "vbs_region_" + tag_name,
+                        origin_keys=composition.ALL_ORIGIN_KEYS)["fr"]
+                curves[tag_name, region] = result
+
+        styles = (("Z+1L data, WZ subtracted", ROOT.kBlack, 20),
+                  ("2P2F effective FR", ROOT.kBlue + 1, 21),
+                  ("3P1F effective FR", ROOT.kRed + 1, 22))
+        for tag, label in tags:
+            tag_name = tag or "inclusive"
+            for region, (region_label, _) in regions.items():
+                canvas = ROOT.TCanvas("vbs_fr_region_%s_%s" % (tag_name, region), "", 700, 650)
+                canvas.SetLeftMargin(0.15)
+                canvas.SetBottomMargin(0.13)
+                ROOT.gStyle.SetOptStat(0)
+                legend = ROOT.TLegend(0.38, 0.58 if tag else 0.69, 0.94, 0.91)
+                legend.SetBorderSize(0)
+                legend.SetFillStyle(0)
+                legend.SetTextSize(0.028)
+                legend.SetHeader("%s, %s, %s" % (mode, region_label, label))
+                items = []
+                for kind, color, marker in styles:
+                    hist = curves[tag_name, region][kind].Clone("vbs_%s_%s_%s" % (tag_name, region, marker))
+                    hist.SetDirectory(0)
+                    items.append((hist, kind, color, marker, False))
+                    if tag:
+                        ref = curves["inclusive", region][kind].Clone("vbs_ref_%s_%s_%s" % (tag_name, region, marker))
+                        ref.SetDirectory(0)
+                        items.append((ref, kind, color, marker, True))
+                ymax = max(h.GetBinContent(i) + h.GetBinError(i)
+                           for h, _, _, _, _ in items for i in range(1, h.GetNbinsX() + 1))
+                for index, (hist, kind, color, marker, reference) in enumerate(items):
+                    hist.SetLineColor(color)
+                    hist.SetMarkerColor(color)
+                    hist.SetMarkerStyle(marker + 4 if reference else marker)
+                    hist.SetLineStyle(2 if reference else 1)
+                    hist.SetTitle("")
+                    hist.GetXaxis().SetTitle("p_{T}^{l3} (GeV)")
+                    hist.GetYaxis().SetTitle("Fake rate")
+                    hist.SetMinimum(0.0)
+                    hist.SetMaximum(max(0.05, ymax * 1.7))
+                    hist.Draw("E1" if index == 0 else "E1 SAME")
+                    legend.AddEntry(hist, kind + (" (inclusive)" if reference else " (" + label + ")"), "lep")
+                legend.Draw()
+                canvas.SaveAs(os.path.join(out_dir, "FR_region_comparison_%s_%s.pdf" % (tag_name, region)))
+    finally:
+        for f in files:
+            f.Close()
+
+
 def _plot_fr_vs_ptl3_variant(data_path, wz_path, out_suffix, tag):
     if not os.path.isfile(data_path) or not os.path.isfile(wz_path):
         print("PlotFRvsPtl3: skipping variant, missing %s or %s" % (data_path, wz_path))
@@ -2266,6 +2367,7 @@ if __name__ == "__main__":
         SRMatchPlot()
         PlotFRvsPtl3()
         PlotFRJetComparison()
+        PlotFRRegionComparison()
     if args.var in ("all", "mZ1"):
         PlotFRvsMZ1()
 
