@@ -30,6 +30,16 @@ else:
     FR_MZ1_PLOT_DIR = os.path.join(PLOT_BASE_DIR, "FR_mZ1_plots")
 
 
+def _draw_analysis_mode(canvas):
+    canvas.cd()
+    label = ROOT.TLatex(0.16, 0.88, "VBS" if VBS else "HtoZZ")
+    label.SetNDC()
+    label.SetTextFont(42)
+    label.SetTextSize(0.03)
+    label.Draw()
+    canvas._analysis_mode_label = label
+
+
 def _m4l_ytitle(cfg):
     return "Events / %g GeV" % cfg["bin_width"]
 
@@ -310,6 +320,7 @@ def CRPlot():
         tex3.SetLineWidth(2)
         tex3.Draw("goff")
         
+        _draw_analysis_mode(c1)
         c1.SaveAs(CR_PLOT_DIR + "/" + histName[p] + "_auto.pdf")
         c1.SaveAs(CR_PLOT_DIR + "/m" + histName[p] + "_auto.C")
         c1.SaveAs(CR_PLOT_DIR + "/" + histName[p] + "_auto.root")
@@ -513,6 +524,7 @@ def CRMatchPlot(sample=None):
         tex3.Draw("goff")
         
         output_name = histName[p] + "_match_auto" + ("_" + sample if sample else "")
+        _draw_analysis_mode(c1)
         c1.SaveAs(CR_PLOT_DIR + "/" + output_name + ".pdf")
         c1.SaveAs(CR_PLOT_DIR + "/" + output_name + ".C")
 
@@ -639,6 +651,7 @@ def SRMatchPlot():
         tex3.SetNDC(); tex3.SetTextFont(52); tex3.SetTextSize(0.0285); tex3.SetLineWidth(2)
         tex3.Draw("goff")
 
+        _draw_analysis_mode(c1)
         c1.SaveAs(SR_PLOT_DIR + "/" + histName[p] + "_match_auto.pdf")
         c1.SaveAs(SR_PLOT_DIR + "/" + histName[p] + "_match_auto.C")
         c1.SaveAs(SR_PLOT_DIR + "/" + histName[p] + "_match_auto.root")
@@ -659,7 +672,7 @@ def _resolve_estimate_file(basename):
 
 
 # Fake-rate variants for SR Z+X estimate plots (stage-2 output tags).
-FR_SR_TAGS = ("nominal", "ge1j", "ge2j") if VBS else ("nominal",)
+FR_SR_TAGS = ("nominal", "ge1j", "ge2j")
 FR_SR_METHOD_LABELS = {
     "nominal": "",
     "ge1j": "#geq1 jet FR",
@@ -884,6 +897,7 @@ def SRInputPlot():
             tex3.SetNDC(); tex3.SetTextFont(52); tex3.SetTextSize(0.0285); tex3.SetLineWidth(2)
             tex3.Draw("goff")
 
+            _draw_analysis_mode(c1)
             c1.SaveAs(SR_PLOT_DIR + "/" + out_label + "_auto.pdf")
             c1.SaveAs(SR_PLOT_DIR + "/m" + out_label + "_auto.C")
             c1.SaveAs(SR_PLOT_DIR + "/" + out_label + "_auto.root")
@@ -1143,6 +1157,7 @@ def SRPlot():
             tex3.SetLineWidth(2)
             tex3.Draw("goff")
 
+            _draw_analysis_mode(c1)
             c1.SaveAs(SR_PLOT_DIR + "/" + out_label + "_auto.pdf")
             c1.SaveAs(SR_PLOT_DIR + "/m" + out_label + "_auto.C")
             c1.SaveAs(SR_PLOT_DIR + "/" + out_label + "_auto.root")
@@ -1274,6 +1289,7 @@ def SRTotalPlot():
             tex3.SetLineWidth(2)
             tex3.Draw("goff")
 
+            _draw_analysis_mode(c1)
             c1.SaveAs(SR_PLOT_DIR + "/" + out_label + "_auto.pdf")
             c1.SaveAs(SR_PLOT_DIR + "/m" + out_label + "_auto.C")
             c1.SaveAs(SR_PLOT_DIR + "/" + out_label + "_auto.root")
@@ -1565,6 +1581,7 @@ def PlotNDProcess(Type, VarP, jet_tag=None):
         tex2.Draw("goff")
         
         
+        _draw_analysis_mode(c1)
         c1.SaveAs(plot_dir+"/"+VarP+histName[p]+"_"+Type+"_process_auto"+out_suffix+".pdf")
 
 def _nd_id_hist_path(var_name, process_name, jet_tag=None):
@@ -1888,6 +1905,7 @@ def PlotNDMatched(Type, VarP, jet_tag=None):
         tex2.Draw("goff")
         
         
+        _draw_analysis_mode(c1)
         c1.SaveAs(plot_dir+"/"+VarP+"_"+Type+"_"+histName[p]+"_match_auto"+out_suffix+".pdf")
     
         _fileZZ.Close()
@@ -2006,6 +2024,7 @@ def PlotFRJetComparison():
                 hist.Draw("E1" if index == 0 else "E1 SAME")
                 legend.AddEntry(hist, label, "lep")
             legend.Draw()
+            _draw_analysis_mode(canvas)
             canvas.SaveAs(os.path.join(out_dir, "FR_jet_comparison_%s_%s.pdf" % (kind, region)))
     finally:
         for f in files:
@@ -2118,6 +2137,7 @@ def _plot_fr_vs_ptl3_variant(data_path, wz_path, out_suffix, tag):
         tex_prelim.SetNDC(); tex_prelim.SetTextFont(52); tex_prelim.SetTextSize(0.034)
         tex_prelim.Draw()
 
+        _draw_analysis_mode(c)
         c.SaveAs(os.path.join(FR_PTL3_PLOT_DIR, out_base + ".pdf"))
 
     data_file.Close()
@@ -2207,6 +2227,7 @@ def PlotFRvsMZ1():
         tex_prelim.SetNDC(); tex_prelim.SetTextFont(52); tex_prelim.SetTextSize(0.034)
         tex_prelim.Draw()
 
+        _draw_analysis_mode(c)
         c.SaveAs(os.path.join(FR_MZ1_PLOT_DIR, out_base + ".pdf"))
         c.SaveAs(os.path.join(FR_MZ1_PLOT_DIR, out_base + ".root"))
 
@@ -2244,8 +2265,7 @@ if __name__ == "__main__":
         SRPlot()
         SRMatchPlot()
         PlotFRvsPtl3()
-        if VBS:
-            PlotFRJetComparison()
+        PlotFRJetComparison()
     if args.var in ("all", "mZ1"):
         PlotFRvsMZ1()
 

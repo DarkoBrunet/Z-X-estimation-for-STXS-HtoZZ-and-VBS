@@ -15,6 +15,7 @@ from estimateZX import (
     estimateZXChunkBatch,
     estimateZXFromChunks,
     merge_estimateZX_partials,
+    _write_estimateZX_partial,
 )
 from main_FR_CR import (
     ANALYSIS_EOS_DIR,
@@ -26,9 +27,11 @@ from main_FR_CR import (
     partial_hist_suffix,
     set_chunks_per_job,
     use_chunks,
+    USE_MERGED_ENTRY_RANGES,
+    merged_entry_batches,
 )
 
-FR_TAG_CHOICES = ("nominal", "ge1j", "ge2j") if VBS else ("nominal",)
+FR_TAG_CHOICES = ("nominal", "ge1j", "ge2j")
 FAKE_RATE_FILES = {
     "nominal": "Hist_Data_ptl3_WZremoved.root",
     "ge1j": "Hist_Data_ptl3_VBSFR_ge1j_WZremoved.root",
@@ -107,8 +110,17 @@ def build_stage2_batches(var_name):
 
 def write_stage2_manifest(var_name):
     os.makedirs(PARTIAL_ESTIMATE_DIR, exist_ok=True)
-    batches = build_stage2_batches(var_name)
-    campaign_genEventSumw = compute_campaign_genEventSumw_by_nickname(chunkList)
+    if USE_MERGED_ENTRY_RANGES:
+        batches = merged_entry_batches(chunkList, var_name)
+        for batch in batches:
+            batch["partial_files"] = {
+                tag: "%s_%s.root" % (_estimate_output_name(batch["nickname"], var_name, tag), batch["suffix"])
+                for tag in FR_TAG_CHOICES
+            }
+        campaign_genEventSumw = {}
+    else:
+        batches = build_stage2_batches(var_name)
+        campaign_genEventSumw = compute_campaign_genEventSumw_by_nickname(chunkList)
     manifest = {
         "varName": var_name,
         "fr_tags": list(FR_TAG_CHOICES),
@@ -139,6 +151,26 @@ def run_condor_batch(batch_index, var_name):
             % (batch_index, len(manifest["batches"]) - 1)
         )
     batch = manifest["batches"][batch_index]
+    if "entry_range" in batch:
+        f = ROOT.TFile.Open(batch["chunks"][0], "READ")
+        if not f or f.IsZombie():
+            raise RuntimeError("Cannot open merged input " + batch["chunks"][0])
+        try:
+            tree = f.Get("Events")
+            if not tree:
+                raise RuntimeError("Missing Events tree")
+            for tag in FR_TAG_CHOICES:
+                fake_rate_path = _fake_rate_path(tag)
+                if not os.path.isfile(fake_rate_path):
+                    raise RuntimeError("Missing fake-rate file " + fake_rate_path)
+                hists = estimateZX(fake_rate_path, tree, batch["nickname"], write_output=False,
+                                   mc_genEventSumw=batch["file_genEventSumw"], varName=var_name,
+                                   entry_range=tuple(batch["entry_range"]))
+                _write_estimateZX_partial(hists, batch["nickname"], var_name,
+                                          PARTIAL_ESTIMATE_DIR, batch["suffix"], fr_tag=tag)
+        finally:
+            f.Close()
+        return
     mc_genEventSumw = None
     if batch["nickname"] != "Data":
         mc_genEventSumw = manifest.get("campaign_genEventSumw", {}).get(

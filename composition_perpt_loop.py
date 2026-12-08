@@ -14,7 +14,7 @@ Each mix has noprompt (HF+LF+conv) and leftover-prompt diagnostic variants
 
 Set VBS below independently of analyzeZX.VBS:
   True  -> ZpXVBS2024_results, VBS CR/SR gate, ge1j/ge2j
-  False -> ZplusXpython_HtoZZ2024, inclusive CR, nominal only
+  False -> ZplusXpython_HtoZZ2024, inclusive CR, nominal/ge1j/ge2j
 
 Run:
   python3 composition_perpt_loop.py --test-batches 1
@@ -34,10 +34,11 @@ import re
 import sys
 
 import ROOT
+from analyzeZX import iter_tree_entries, require_inclusive_jet_mask
 
 
 _EOS = "/eos/user/b/brunetd"
-VBS = True
+VBS = False
 VBS_DIR = os.path.join(_EOS, "ZpXVBS2024_results")
 HTOZZ_DIR = os.path.join(_EOS, "ZplusXpython_HtoZZ2024")
 if VBS:
@@ -66,8 +67,10 @@ else:
     OUT_DIR = os.path.join(HTOZZ_DIR, "stage2", "final_numbers")
     DATA_FR_FILES = {
         "nominal": os.path.join(STAGE1_DIR, "Hist_Data_ptl3_Data.root"),
+        "ge1j": os.path.join(STAGE1_DIR, "Hist_Data_ptl3_VBSFR_ge1j_Data.root"),
+        "ge2j": os.path.join(STAGE1_DIR, "Hist_Data_ptl3_VBSFR_ge2j_Data.root"),
     }
-    FR_TAGS = ("nominal",)
+    FR_TAGS = ("nominal", "ge1j", "ge2j")
     NBINS = 40
     M4L_MIN = 70.0
     M4L_MAX = 870.0
@@ -147,12 +150,9 @@ def _pass_vbs_jets(event, lep_etas, lep_phis):
         if VBS_JET_ID is not None and event.Jet_jetId[ij] != VBS_JET_ID:
             continue
         jphi = event.Jet_phi[ij]
-        too_close = False
-        for leta, lphi in zip(lep_etas, lep_phis):
-            if _delta_r(leta, lphi, jeta, jphi) < VBS_JET_LEP_DR_MIN:
-                too_close = True
-                break
-        if too_close:
+        # Inclusive CJLST cleaning: any set mask bit vetoes the jet.
+        # The mask includes relevant leptons and their accepted FSR photons.
+        if event.Jet_ZZMask[ij] != 0:
             continue
         jet = ROOT.TLorentzVector()
         jet.SetPtEtaPhiM(jpt, jeta, jphi, event.Jet_mass[ij])
@@ -306,7 +306,7 @@ def _sumw_for_chunk(sumw_map, nickname, chunk_path):
     return float(value)
 
 
-def _fill_file(fpath, nickname, genEventSumw, fr_hists, hists):
+def _fill_file(fpath, nickname, genEventSumw, fr_hists, hists, entry_range=None):
     tfile = ROOT.TFile.Open(fpath, "READ")
     if not tfile or tfile.IsZombie():
         print("WARNING: cannot open %s" % fpath)
@@ -316,6 +316,8 @@ def _fill_file(fpath, nickname, genEventSumw, fr_hists, hists):
         tfile.Close()
         print("WARNING: no Events in %s" % fpath)
         return 0
+    if VBS:
+        require_inclusive_jet_mask(tree)
     tree.SetBranchStatus("*", 0)
     for branch in (
         "ZLLbest3P1FIdx",
@@ -343,11 +345,12 @@ def _fill_file(fpath, nickname, genEventSumw, fr_hists, hists):
         "Jet_phi",
         "Jet_mass",
         "Jet_jetId",
+        "Jet_ZZMask",
     ):
         tree.SetBranchStatus(branch, 1)
     n_filled = 0
     include_3p1f = nickname != "ZZ"
-    for event in tree:
+    for event in iter_tree_entries(tree, entry_range):
         if event.ZLLbest3P1FIdx < 0 and event.ZLLbest2P2FIdx < 0:
             continue
         weight = LUMI_INT * event.overallEventWeight / genEventSumw
@@ -425,6 +428,8 @@ def _load_jobs(max_batches=0, nicknames=None):
                 "nickname": nickname,
                 "chunks": batch["chunks"],
                 "sumw_map": sumw_map,
+                "entry_range": batch.get("entry_range"),
+                "file_genEventSumw": batch.get("file_genEventSumw"),
             }
         )
         if max_batches and len(jobs) >= max_batches:
@@ -442,8 +447,14 @@ def _worker(payload):
     for ijob, job in enumerate(payload["jobs"]):
         nickname = job["nickname"]
         for fpath in job["chunks"]:
-            genEventSumw = _sumw_for_chunk(job["sumw_map"], nickname, fpath)
-            n_filled += _fill_file(fpath, nickname, genEventSumw, fr_hists, hists)
+            if job["entry_range"] is not None:
+                genEventSumw = job["file_genEventSumw"]
+                if genEventSumw is None or genEventSumw <= 0:
+                    raise RuntimeError("Missing full-file genEventSumw for " + fpath)
+            else:
+                genEventSumw = _sumw_for_chunk(job["sumw_map"], nickname, fpath)
+            n_filled += _fill_file(fpath, nickname, genEventSumw, fr_hists, hists,
+                                   job["entry_range"])
             n_files += 1
         if (ijob + 1) % 10 == 0 or ijob + 1 == len(payload["jobs"]):
             print(

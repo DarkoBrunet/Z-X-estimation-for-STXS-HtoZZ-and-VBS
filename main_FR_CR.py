@@ -26,6 +26,8 @@ from analyzeZX import (
     sum_genEventSumw_from_chunk_paths,
     _hist_data_mc_label,
     _is_data_nickname,
+    read_genEventSumw_from_file,
+    _write_analyzeZX_partial,
 )
 # Fill variables produced by one stage-1 campaign. Each name is a separate
 # Condor submit (Hist_*_<var>_*.root). There is no sideband variable.
@@ -128,6 +130,13 @@ def partial_hist_suffix(chunk_paths):
 # False = one hadded ZZ4lAnalysis.root per sample).
 # True  = 2024 EOS chunk ntuples: fill per chunk, sum histograms, write one Hist_* per sample.
 use_chunks = True
+
+# Set True when input ROOT files are large merged trees: Condor jobs read
+# separate entry ranges from each file, without splitting the file on disk.
+USE_MERGED_ENTRY_RANGES = True
+MERGED_ENTRIES_PER_JOB = 100000
+MERGED_INPUT_DIR = "/eos/cms/store/group/phys_higgs/cmshzz4l/cjlst/HIG-26-STXS/261127_std"
+
 
 # EOS archives: H->ZZ uses stage1/; VBS overwrites ZpXVBS2024_results/ROOT_FILES/.
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -286,6 +295,51 @@ def compute_campaign_genEventSumw_by_nickname(samples=None):
     return totals
 
 
+def merged_entry_batches(samples, var_name):
+    """Plan half-open ranges; normalize each merged physical sample separately."""
+    patterns = {
+        "Data": ["Data2024/*/ZZ4lAnalysis.root"],
+        # DY→ττ is absent from Nicola's current production. Restore it when
+        # available and re-evaluate its contribution to the prediction.
+        "DY50": ["2024/DYJetsTo2E/ZZ4lAnalysis.root", "2024/DYJetsTo2Mu/ZZ4lAnalysis.root"],
+        "TT": ["2024/TTto2L2Nu/ZZ4lAnalysis.root"],
+        "WZ": ["2024/WZto3LNu/ZZ4lAnalysis.root"],
+        "ZZ": ["2024/ZZTo4l/ZZ4lAnalysis.root"],
+        "HZZ": ["2024/*H125/ZZ4lAnalysis.root"],
+        "ggZZ": ["2024/ggTo*_Contin_MCFM701/ZZ4lAnalysis.root"],
+    }
+    if MERGED_ENTRIES_PER_JOB < 1:
+        raise ValueError("MERGED_ENTRIES_PER_JOB must be positive")
+    batches = []
+    for sample in samples:
+        nickname = sample["nickname"]
+        for pattern in patterns[nickname]:
+            paths = sorted(glob.glob(os.path.join(MERGED_INPUT_DIR, pattern)))
+            if not paths:
+                raise RuntimeError("Missing required merged input: " + pattern)
+            for path in paths:
+                f = ROOT.TFile.Open(path, "READ")
+                if not f or f.IsZombie():
+                    raise RuntimeError("Cannot open " + path)
+                try:
+                    tree = f.Get("Events")
+                    if not tree:
+                        raise RuntimeError("Missing Events tree: " + path)
+                    entries = int(tree.GetEntries())
+                    sumw = None if _is_data_nickname(nickname) else read_genEventSumw_from_file(f)
+                    if sumw is not None and sumw <= 0:
+                        raise RuntimeError("Invalid genEventSumw for " + path)
+                finally:
+                    f.Close()
+                for start in range(0, entries, MERGED_ENTRIES_PER_JOB):
+                    stop = min(start + MERGED_ENTRIES_PER_JOB, entries)
+                    suffix = "merged_%06d_%d_%d" % (len(batches), start, stop)
+                    batches.append({"batch_index": len(batches), "nickname": nickname,
+                                    "varName": var_name, "suffix": suffix, "chunks": [path],
+                                    "entry_range": [start, stop], "file_genEventSumw": sumw})
+    return batches
+
+
 def build_stage1_batches(var_name):
     batches = []
     for sample in _samples_for_var(var_name):
@@ -317,10 +371,16 @@ def build_stage1_batches(var_name):
 
 def write_stage1_manifest(var_name):
     os.makedirs(PARTIAL_HIST_DIR, exist_ok=True)
-    batches = build_stage1_batches(var_name)
-    campaign_genEventSumw = compute_campaign_genEventSumw_by_nickname(
-        _samples_for_var(var_name)
-    )
+    if USE_MERGED_ENTRY_RANGES:
+        batches = merged_entry_batches(_samples_for_var(var_name), var_name)
+        for batch in batches:
+            label = _hist_data_mc_label(_is_data_nickname(batch["nickname"]))
+            batch["hist_main"] = "Hist_%s_%s_%s_%s.root" % (label, var_name, batch["nickname"], batch["suffix"])
+            batch["hist_id"] = "Hist_ID_%s_%s_%s.root" % (var_name, batch["nickname"], batch["suffix"])
+        campaign_genEventSumw = {}
+    else:
+        batches = build_stage1_batches(var_name)
+        campaign_genEventSumw = compute_campaign_genEventSumw_by_nickname(_samples_for_var(var_name))
     manifest = {
         "varName": var_name,
         "chunks_per_job": chunks_per_job(),
@@ -350,6 +410,22 @@ def run_condor_batch(batch_index, var_name):
             % (batch_index, len(manifest["batches"]) - 1)
         )
     batch = manifest["batches"][batch_index]
+    if "entry_range" in batch:
+        f = ROOT.TFile.Open(batch["chunks"][0], "READ")
+        if not f or f.IsZombie():
+            raise RuntimeError("Cannot open merged input " + batch["chunks"][0])
+        try:
+            tree = f.Get("Events")
+            if not tree:
+                raise RuntimeError("Missing Events tree")
+            hists = analyzeZX(tree, batch["nickname"], var_name, write_output=False,
+                              mc_genEventSumw=batch["file_genEventSumw"],
+                              entry_range=tuple(batch["entry_range"]))
+            _write_analyzeZX_partial(hists, batch["nickname"], var_name,
+                                     _is_data_nickname(batch["nickname"]), PARTIAL_HIST_DIR, batch["suffix"])
+        finally:
+            f.Close()
+        return
     mc_genEventSumw = None
     if not _is_data_nickname(batch["nickname"]):
         mc_genEventSumw = manifest.get("campaign_genEventSumw", {}).get(

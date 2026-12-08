@@ -1,4 +1,4 @@
-from analyzeZX import setNEvents, setHistProperties, read_genEventSumw_from_events_tree, sum_genEventSumw_from_chunk_paths
+from analyzeZX import setNEvents, setHistProperties, read_genEventSumw_from_events_tree, sum_genEventSumw_from_chunk_paths, iter_tree_entries, require_inclusive_jet_mask
 import glob
 import math
 import os
@@ -340,12 +340,8 @@ def _delta_r(eta1, phi1, eta2, phi2):
 def _pass_vbs_jets(event, lep_etas, lep_phis):
     """ZZjj-inclusive jet requirement for the VBS selection.
 
-    Jets are cleaned by hand against the four ZLL-candidate leptons: the stored
-    nCleanedJets*/JetLeadingIdx branches are cleaned only against ZZFullSel
-    leptons and are therefore not valid for the CR fake leptons (which fail
-    ZZFullSel by construction). Returns True if there are at least two cleaned
-    jets passing (pT, |eta|, jet-ID) whose two highest-pT members have
-    mjj > VBS_MJJ_MIN.
+    The new inclusive Jet_ZZMask supplies cleaning; our own jet kinematic and
+    ID cuts are applied before selecting the leading pair and requiring mjj.
     """
     cleaned = []  # (pt, TLorentzVector) of jets surviving cleaning
     for ij in range(event.nJet):
@@ -358,13 +354,9 @@ def _pass_vbs_jets(event, lep_etas, lep_phis):
         if VBS_JET_ID is not None and event.Jet_jetId[ij] != VBS_JET_ID:
             continue
         jphi = event.Jet_phi[ij]
-        # jet-lepton cleaning against all four ZLL-candidate leptons
-        too_close = False
-        for leta, lphi in zip(lep_etas, lep_phis):
-            if _delta_r(leta, lphi, jeta, jphi) < VBS_JET_LEP_DR_MIN:
-                too_close = True
-                break
-        if too_close:
+        # Inclusive CJLST cleaning: any set mask bit vetoes the jet.
+        # The mask includes relevant leptons and their accepted FSR photons.
+        if event.Jet_ZZMask[ij] != 0:
             continue
         jet = ROOT.TLorentzVector()
         jet.SetPtEtaPhiM(jpt, jeta, jphi, event.Jet_mass[ij])
@@ -403,8 +395,11 @@ def estimateZX(
     mc_genEventSumw=None,
     varName="ptl3",
     fr_tag=None,
+    entry_range=None,
 ):
     LUMI_INT = 109820
+    if VBS:
+        require_inclusive_jet_mask(tree)
 
     # define dummy histogram for CRs
     plot_cfg = _estimate_plot_config(varName)
@@ -490,7 +485,7 @@ def estimateZX(
                 "Invalid genEventSumw=%s for sample %s" % (genEventSumw, Nickname)
             )
 
-    for event in tree:
+    for event in iter_tree_entries(tree, entry_range):
         iEvt+=1
         if(iEvt%50000==0):
             print ("---- Processing event: " + str(iEvt) + "/" + str(nentries))     

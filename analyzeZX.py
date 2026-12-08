@@ -17,7 +17,7 @@ from MC_composition import PartOrigin, PartOriginFromFlav
 # NOT gated, so the measured fake rates are identical to the nominal analysis.
 # When VBS is True the m4l histograms are also re-booked to the VBS range.
 # Keep this flag in sync with the VBS flag in estimateZX.py.
-VBS = True
+VBS = False
 
 # VBS selection cut values (ZZjj inclusive, following the VBS analysis note).
 VBS_MZ_LOW = 60.0
@@ -88,7 +88,7 @@ def _chunk_dirname(chunk_path):
 
 
 def _cleaned_vbs_jets(event, lep_etas, lep_phis):
-    """Jets passing VBS kinematics/ID and cleaned against the provided leptons."""
+    """Jets passing our kinematics/ID and the inclusive CJLST cleaning mask."""
     cleaned = []  # (pt, TLorentzVector) of jets surviving cleaning
     for ij in range(event.nJet):
         jpt = event.Jet_pt[ij]
@@ -100,13 +100,9 @@ def _cleaned_vbs_jets(event, lep_etas, lep_phis):
         if VBS_JET_ID is not None and event.Jet_jetId[ij] != VBS_JET_ID:
             continue
         jphi = event.Jet_phi[ij]
-        # Clean against the supplied Z+1L or four-lepton candidate.
-        too_close = False
-        for leta, lphi in zip(lep_etas, lep_phis):
-            if _delta_r(leta, lphi, jeta, jphi) < VBS_JET_LEP_DR_MIN:
-                too_close = True
-                break
-        if too_close:
+        # Inclusive CJLST cleaning: any set mask bit vetoes the jet.
+        # The mask includes relevant leptons and their accepted FSR photons.
+        if event.Jet_ZZMask[ij] != 0:
             continue
         jet = ROOT.TLorentzVector()
         jet.SetPtEtaPhiM(jpt, jeta, jphi, event.Jet_mass[ij])
@@ -119,12 +115,8 @@ def _cleaned_vbs_jets(event, lep_etas, lep_phis):
 def _pass_vbs_jets(event, lep_etas, lep_phis):
     """ZZjj-inclusive jet requirement for the VBS selection.
 
-    Jets are cleaned by hand against the four ZLL-candidate leptons: the stored
-    nCleanedJets*/JetLeadingIdx branches are cleaned only against ZZFullSel
-    leptons and are therefore not valid for the CR fake leptons (which fail
-    ZZFullSel by construction). Returns True if there are at least two cleaned
-    jets passing (pT, |eta|, jet-ID) whose two highest-pT members have
-    mjj > VBS_MJJ_MIN.
+    The new inclusive Jet_ZZMask supplies cleaning; our own jet kinematic and
+    ID cuts are applied before selecting the leading pair and requiring mjj.
     """
     cleaned = _cleaned_vbs_jets(event, lep_etas, lep_phis)
     if len(cleaned) < VBS_NJET_MIN:
@@ -970,7 +962,7 @@ def _write_analyzeZX_histograms(hists, Nickname, varName, isData, out_dir="."):
 
     SaveRootFile.Close()
 
-    if (VBS and varName in ("ptl3", "ptl3wide")) or varName in ("mZ1", "mEt"):
+    if varName in ("ptl3", "ptl3wide", "mZ1", "mEt"):
         for tag, _min_jets, _max_jets in _fr_jet_categories(varName):
             fr_hists = {}
             for key in _FR_RAW_KEYS:
@@ -1013,7 +1005,7 @@ def _write_analyzeZX_histograms(hists, Nickname, varName, isData, out_dir="."):
 
     SaveRootFile_Types_of_fake.Close()
 
-    if (VBS and varName in ("ptl3", "ptl3wide")) or varName in ("mZ1", "mEt"):
+    if varName in ("ptl3", "ptl3wide", "mZ1", "mEt"):
         for tag, _min_jets, _max_jets in _fr_jet_categories(varName):
             tagged_id_file = ROOT.TFile(
                 os.path.join(
@@ -1125,10 +1117,34 @@ def getMET_pt(event):
     return event.MET_pt
 
 
+def require_inclusive_jet_mask(tree):
+    """Reject old boolean masks, which encode the previous cleaning recipe."""
+    leaf = tree.GetLeaf("Jet_ZZMask")
+    if not leaf:
+        raise RuntimeError("Missing Jet_ZZMask: use the new CJLST trees")
+    if leaf.GetTypeName() in ("Bool_t", "bool"):
+        raise RuntimeError("Jet_ZZMask is boolean: this is the old cleaning, not the new bitmask")
+
+
+def iter_tree_entries(tree, entry_range=None):
+    """Read a half-open entry range without scanning earlier entries."""
+    if entry_range is None:
+        yield from tree
+        return
+    start, stop = entry_range
+    if not (0 <= start <= stop <= tree.GetEntries()):
+        raise ValueError("Invalid tree entry range: %s" % (entry_range,))
+    for index in range(start, stop):
+        if tree.GetEntry(index) <= 0:
+            raise RuntimeError("Cannot read tree entry %d" % index)
+        yield tree
+
+
 def analyzeZX(
-    fTemplateTree, Nickname, varName="ptl3", write_output=True, mc_genEventSumw=None
+    fTemplateTree, Nickname, varName="ptl3", write_output=True, mc_genEventSumw=None, entry_range=None
 ):
     print ("--- Initiating the analyzeZX procedure for file nicknamed as: "+ Nickname +".")
+    require_inclusive_jet_mask(fTemplateTree)
 
     LUMI_INT = 109820
     lineWidth = 2
@@ -1404,7 +1420,7 @@ def analyzeZX(
         has_zl_candidate = False
         has_zll_candidate = False
 
-    for event in fTemplateTree:
+    for event in iter_tree_entries(fTemplateTree, entry_range):
         iEvt+=1
         if(iEvt%50000==0):
             print ("---- Processing event: " + str(iEvt) + "/" + str(nentries))     
@@ -1495,7 +1511,7 @@ def analyzeZX(
                     PartOriginFromFlav(isData, event, lep_Hindex, FillVar, weight, Hist_prompt[barrel_endcap_region.ME_n], Hist_fakes[barrel_endcap_region.ME_n],Hist_BDfakes[barrel_endcap_region.ME_n], Hist_conv[barrel_endcap_region.ME_n], False)
                     h1D_FRmu_EE.Fill(FillVar, weight)
   
-            if ((VBS and varName in ("ptl3", "ptl3wide")) or varName in ("mZ1", "mEt")) and TestVar:
+            if (varName in ("ptl3", "ptl3wide", "mZ1", "mEt")) and TestVar:
                 cleaned_jets = _cleaned_vbs_jets(
                     event,
                     [lep_1.Eta(), lep_2.Eta(), etaL3],

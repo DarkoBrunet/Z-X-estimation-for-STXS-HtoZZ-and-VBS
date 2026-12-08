@@ -43,7 +43,7 @@ import ROOT
 _EOS = "/eos/user/b/brunetd"
 # Independent of analyzeZX.VBS / estimateZX.VBS so Condor production can stay
 # on VBS while this script is run on the H->ZZ archive.
-VBS = True
+VBS = False
 VBS_DIR = os.path.join(_EOS, "ZpXVBS2024_results")
 HTOZZ_DIR = os.path.join(_EOS, "ZplusXpython_HtoZZ2024")
 ANALYSIS_LABEL = "VBS" if VBS else "HtoZZ"
@@ -79,14 +79,20 @@ else:
     PERPT_MC_FILE = os.path.join(FINAL_DIR, "composition_perpt_mc.root")
     DATA_FR_FILES = {
         "nominal": os.path.join(STAGE1_DIR, "Hist_Data_ptl3_Data.root"),
+        "ge1j": os.path.join(STAGE1_DIR, "Hist_Data_ptl3_VBSFR_ge1j_Data.root"),
+        "ge2j": os.path.join(STAGE1_DIR, "Hist_Data_ptl3_VBSFR_ge2j_Data.root"),
     }
     WZ_FR_FILES = {
         "nominal": os.path.join(STAGE1_DIR, "Hist_MC_ptl3_WZ.root"),
+        "ge1j": os.path.join(STAGE1_DIR, "Hist_MC_ptl3_VBSFR_ge1j_WZ.root"),
+        "ge2j": os.path.join(STAGE1_DIR, "Hist_MC_ptl3_VBSFR_ge2j_WZ.root"),
     }
     ESTIMATE_FILES = {
         "nominal": ("estimateZXData", "estimateZXZZ"),
+        "ge1j": ("estimateZXData_ge1j", "estimateZXZZ_ge1j"),
+        "ge2j": ("estimateZXData_ge2j", "estimateZXZZ_ge2j"),
     }
-    DEFAULT_TAGS = ("nominal",)
+    DEFAULT_TAGS = ("nominal", "ge1j", "ge2j")
 CHANNELS = (
     ("4e", "electron"),
     ("4mu", "muon"),
@@ -424,7 +430,12 @@ def _cms_prelim(canvas):
     prelim.SetTextFont(52)
     prelim.SetTextSize(0.0285)
     prelim.Draw()
-    canvas._cms_text = (lumi, cms, prelim)
+    mode = ROOT.TLatex(0.16, 0.89, ANALYSIS_LABEL)
+    mode.SetNDC()
+    mode.SetTextFont(42)
+    mode.SetTextSize(0.03)
+    mode.Draw()
+    canvas._cms_text = (lumi, cms, prelim, mode)
 
 
 def _fr_method_header(fr_tag, method, extra=""):

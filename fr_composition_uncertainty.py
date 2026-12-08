@@ -38,7 +38,7 @@ from ROOT import TColor
 # Analysis mode for this script only (independent of analyzeZX.VBS).
 # False = H->ZZ (inclusive CR, m4l from ~70 GeV); True = VBS-gated CR.
 # Production jobs keep analyzeZX.VBS / estimateZX.VBS as they are.
-VBS = True
+VBS = False
 
 _EOS = "/eos/user/b/brunetd"
 HTOZZ_HIST_ID_DIR = os.path.join(_EOS, "ZplusXpython_HtoZZ2024", "stage1")
@@ -69,7 +69,7 @@ def _resolve_input_dir():
 INPUT_DIR = _resolve_input_dir()
 BASE_OUT_DIR = VBS_OUTPUT_DIR if VBS else HTOZZ_OUTPUT_DIR
 OUT_DIR = BASE_OUT_DIR
-FR_TAGS = (None, "ge1j", "ge2j") if VBS else (None,)
+FR_TAGS = (None, "ge1j", "ge2j")
 ANALYSIS_MODE = "VBS" if VBS else "HtoZZ"
 
 CR_SECTIONS = [
@@ -650,7 +650,12 @@ def _cms_prelim(canvas):
     tex3.SetTextSize(0.0285)
     tex3.Draw("goff")
     # Keep references alive until SaveAs
-    canvas._cms_tex = (tex1, tex2, tex3)
+    mode = ROOT.TLatex(0.16, 0.89, ANALYSIS_MODE)
+    mode.SetNDC()
+    mode.SetTextFont(42)
+    mode.SetTextSize(0.03)
+    mode.Draw()
+    canvas._cms_tex = (tex1, tex2, tex3, mode)
 
 
 def _style_canvas(name):
@@ -1011,13 +1016,11 @@ def _cr_weighted_fr_curve(fr_by_origin, perc, keys, out_name, covariance=None):
 
 
 def _wz_removed_data_path(fr_tag):
-    if not VBS:
-        return HTOZZ_WZ_REMOVED_FR_FILE
     if fr_tag is None:
         filename = "Hist_Data_ptl3_WZremoved.root"
     else:
         filename = "Hist_Data_ptl3_VBSFR_%s_WZremoved.root" % fr_tag
-    return os.path.join(VBS_HIST_ID_DIR, filename)
+    return os.path.join(INPUT_DIR, filename)
 
 
 def _fr_to_odds(fr):
