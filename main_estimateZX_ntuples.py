@@ -8,9 +8,12 @@ import numpy as np
 import ROOT
 from ROOT import TCanvas, TH1F, TF1, TLegend, gPad, THStack, TColor
 
+from analyzeZX import configure_range_reads
 from estimateZX import (
     VBS,
     _estimate_output_name,
+    _load_fake_rate_histograms,
+    estimateZX_for_tags,
     estimateZX,
     estimateZXChunkBatch,
     estimateZXFromChunks,
@@ -159,13 +162,11 @@ def run_condor_batch(batch_index, var_name):
             tree = f.Get("Events")
             if not tree:
                 raise RuntimeError("Missing Events tree")
-            for tag in FR_TAG_CHOICES:
-                fake_rate_path = _fake_rate_path(tag)
-                if not os.path.isfile(fake_rate_path):
-                    raise RuntimeError("Missing fake-rate file " + fake_rate_path)
-                hists = estimateZX(fake_rate_path, tree, batch["nickname"], write_output=False,
-                                   mc_genEventSumw=batch["file_genEventSumw"], varName=var_name,
-                                   entry_range=tuple(batch["entry_range"]))
+            configure_range_reads(tree, batch["entry_range"], "Data" in batch["nickname"], VBS)
+            rates = {tag: _load_fake_rate_histograms(_fake_rate_path(tag)) for tag in FR_TAG_CHOICES}
+            results = estimateZX_for_tags(tree, batch["nickname"], rates, batch["file_genEventSumw"],
+                                          var_name, tuple(batch["entry_range"]))
+            for tag, hists in results.items():
                 _write_estimateZX_partial(hists, batch["nickname"], var_name,
                                           PARTIAL_ESTIMATE_DIR, batch["suffix"], fr_tag=tag)
         finally:

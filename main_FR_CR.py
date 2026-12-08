@@ -20,6 +20,7 @@ import math
 from analyzeZX import (
     VBS as _VBS_MODE,
     analyzeZX,
+    configure_range_reads,
     analyzeZXChunkBatch,
     analyzeZXFromChunks,
     merge_analyzeZX_partials,
@@ -418,6 +419,8 @@ def run_condor_batch(batch_index, var_name):
             tree = f.Get("Events")
             if not tree:
                 raise RuntimeError("Missing Events tree")
+            configure_range_reads(tree, batch["entry_range"], _is_data_nickname(batch["nickname"]),
+                                  _VBS_MODE, var_name)
             hists = analyzeZX(tree, batch["nickname"], var_name, write_output=False,
                               mc_genEventSumw=batch["file_genEventSumw"],
                               entry_range=tuple(batch["entry_range"]))

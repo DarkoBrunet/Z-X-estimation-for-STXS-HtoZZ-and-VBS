@@ -1,4 +1,4 @@
-from analyzeZX import setNEvents, setHistProperties, read_genEventSumw_from_events_tree, sum_genEventSumw_from_chunk_paths, iter_tree_entries, require_inclusive_jet_mask
+from analyzeZX import read_genEventSumw_from_events_tree, sum_genEventSumw_from_chunk_paths, iter_tree_entries, require_inclusive_jet_mask
 import glob
 import math
 import os
@@ -62,10 +62,6 @@ _ESTIMATE_SR_KEYS = [
     "h1D_m4l_SR_3P1F_2mu2e",
     "h1D_m4l_Add_2P2F_2mu2e",
 ]
-
-
-def _pack_estimateZX_histograms(hists_dict):
-    return {key: _detach_histogram(hists_dict[key]) for key in _ESTIMATE_SR_KEYS}
 
 
 def _merge_estimateZX_histograms(accumulated, chunk_hists):
@@ -397,78 +393,35 @@ def estimateZX(
     fr_tag=None,
     entry_range=None,
 ):
+    rates = _load_fake_rate_histograms(FakeRateFile)
+    hists = estimateZX_for_tags(
+        tree, Nickname, {fr_tag: rates}, mc_genEventSumw, varName, entry_range
+    )[fr_tag]
+    if write_output:
+        _write_estimateZX_histograms(hists, Nickname, rates, varName=varName, fr_tag=fr_tag)
+    else:
+        return hists
+
+
+def estimateZX_for_tags(tree, Nickname, rates_by_tag, mc_genEventSumw, varName, entry_range):
+    """Select each CR candidate once and fill independent histograms for each FR tag."""
     LUMI_INT = 109820
     if VBS:
         require_inclusive_jet_mask(tree)
-
-    # define dummy histogram for CRs
     plot_cfg = _estimate_plot_config(varName)
-    var_plotHigh = plot_cfg["xmax"]
-    var_plotLow = plot_cfg["xmin"]
-    var_nBins = plot_cfg["nbins"]
-
-    h1D_dummyCR = ROOT.TH1D("dummyCR", "dummyCR", var_nBins, var_plotLow, var_plotHigh)
-
-    varAxLabel = "m_{4l} [GeV]"
-
-    binWidth = ((int) (100*(var_plotHigh - var_plotLow)/var_nBins))/100.
-    setHistProperties(h1D_dummyCR,1,1,1,0,0,varAxLabel,"Events/"+str(binWidth)+" [GeV]")
-    
-    # define CR histograms
-    h1D_m4l_SR_2P2F = ROOT.TH1D("h1D_m4l_SR_2P2F","h1D_m4l_SR_2P2F",var_nBins, var_plotLow, var_plotHigh)
-    h1D_m4l_SR_2P2F.Sumw2()
-    h1D_m4l_SR_3P1F = ROOT.TH1D("h1D_m4l_SR_3P1F","h1D_m4l_SR_3P1F",var_nBins, var_plotLow, var_plotHigh) 
-    h1D_m4l_SR_3P1F.Sumw2()
-    h1D_m4l_Add_2P2F = ROOT.TH1D("h1D_m4l_Add_2P2F","h1D_m4l_Add_2P2F",var_nBins, var_plotLow, var_plotHigh) 
-    h1D_m4l_Add_2P2F.Sumw2()
-    
-    # define CR histograms_4e
-    h1D_m4l_SR_2P2F_4e = ROOT.TH1D("h1D_m4l_SR_2P2F_4e","h1D_m4l_SR_2P2F_4e",var_nBins, var_plotLow, var_plotHigh) 
-    h1D_m4l_SR_2P2F_4e.Sumw2()
-    h1D_m4l_SR_3P1F_4e= ROOT.TH1D("h1D_m4l_SR_3P1F_4e","h1D_m4l_SR_3P1F_4e",var_nBins, var_plotLow, var_plotHigh) 
-    h1D_m4l_SR_3P1F_4e.Sumw2()
-    h1D_m4l_Add_2P2F_4e = ROOT.TH1D("h1D_m4l_Add_2P2F_4e","h1D_m4l_Add_2P2F_4e",var_nBins, var_plotLow, var_plotHigh) 
-    h1D_m4l_Add_2P2F_4e.Sumw2()
-    
-    # define CR histograms_4mu
-    h1D_m4l_SR_2P2F_4mu = ROOT.TH1D("h1D_m4l_SR_2P2F_4mu","h1D_m4l_SR_2P2F_4mu",var_nBins, var_plotLow, var_plotHigh) 
-    h1D_m4l_SR_2P2F_4mu.Sumw2()
-    h1D_m4l_SR_3P1F_4mu = ROOT.TH1D("h1D_m4l_SR_3P1F_4mu","h1D_m4l_SR_3P1F_4mu",var_nBins, var_plotLow, var_plotHigh) 
-    h1D_m4l_SR_3P1F_4mu.Sumw2()
-    h1D_m4l_Add_2P2F_4mu = ROOT.TH1D("h1D_m4l_Add_2P2F_4mu","h1D_m4l_Add_2P2F_4mu",var_nBins, var_plotLow, var_plotHigh) 
-    h1D_m4l_Add_2P2F_4mu.Sumw2()
-    
-    
-    # define CR histograms_2e2mu
-    h1D_m4l_SR_2P2F_2e2mu = ROOT.TH1D("h1D_m4l_SR_2P2F_2e2mu","h1D_m4l_SR_2P2F_2e2mu",var_nBins, var_plotLow, var_plotHigh) 
-    h1D_m4l_SR_2P2F_2e2mu.Sumw2()
-    h1D_m4l_SR_3P1F_2e2mu = ROOT.TH1D("h1D_m4l_SR_3P1F_2e2mu","h1D_m4l_SR_3P1F_2e2mu",var_nBins, var_plotLow, var_plotHigh) 
-    h1D_m4l_SR_3P1F_2e2mu.Sumw2()
-    h1D_m4l_Add_2P2F_2e2mu = ROOT.TH1D("h1D_m4l_Add_2P2F_2e2mu","h1D_m4l_Add_2P2F_2e2mu",var_nBins, var_plotLow, var_plotHigh) 
-    h1D_m4l_Add_2P2F_2e2mu.Sumw2()
-    
-    # define CR histograms_2mu2e
-    h1D_m4l_SR_2P2F_2mu2e = ROOT.TH1D("h1D_m4l_SR_2P2F_2mu2e","h1D_m4l_SR_2P2F_2mu2e",var_nBins, var_plotLow, var_plotHigh) 
-    h1D_m4l_SR_2P2F_2mu2e.Sumw2()
-    h1D_m4l_SR_3P1F_2mu2e = ROOT.TH1D("h1D_m4l_SR_3P1F_2mu2e","h1D_m4l_SR_3P1F_2mu2e",var_nBins, var_plotLow, var_plotHigh) 
-    h1D_m4l_SR_3P1F_2mu2e.Sumw2()
-    h1D_m4l_Add_2P2F_2mu2e = ROOT.TH1D("h1D_m4l_Add_2P2F_2mu2e","h1D_m4l_Add_2P2F_2mu2e",var_nBins, var_plotLow, var_plotHigh) 
-    h1D_m4l_Add_2P2F_2mu2e.Sumw2()
-
-
-    # Read in the FRs 
-
-    FR_file = ROOT.TFile(FakeRateFile, "READ")
- 
-    h1D_FRel_EB = FR_file.Get("Data_FRel_EB")
-    h1D_FRel_EE = FR_file.Get("Data_FRel_EE")
-    h1D_FRmu_EB = FR_file.Get("Data_FRmu_EB")
-    h1D_FRmu_EE = FR_file.Get("Data_FRmu_EE")
+    hists_by_tag = {}
+    for tag in rates_by_tag:
+        hists = {}
+        for key in _ESTIMATE_SR_KEYS:
+            hist = ROOT.TH1D(key, key, plot_cfg["nbins"], plot_cfg["xmin"], plot_cfg["xmax"])
+            hist.SetDirectory(0)
+            hist.Sumw2()
+            hists[key] = hist
+        hists_by_tag[tag] = hists
 
     isData = ("Data" in Nickname)
     iEvt = -1
     nentries = tree.GetEntries()
-    lNEvents = setNEvents(Nickname)
 
     genEventSumw = 1.0
     if not isData:
@@ -532,8 +485,6 @@ def estimateZX(
                     phiL.append(lep.Phi())
                     lep_p4.append(lep)
 
-                fr3 = getFR(idL[2], pTL[2], etaL[2], h1D_FRel_EB, h1D_FRel_EE, h1D_FRmu_EB, h1D_FRmu_EE)
-                fr4 = getFR(idL[3], pTL[3], etaL[3], h1D_FRel_EB, h1D_FRel_EE, h1D_FRmu_EB, h1D_FRmu_EE)
                 m4l = event.ZLLCand_mass[zllIdx]
                 fill_var = m4l
 
@@ -545,90 +496,35 @@ def estimateZX(
                 nFailedLeptons4 = not(lep_tight[3] and ((abs(idL[3])==11) or (abs(idL[3])==13 and lep_iso[3]<0.35)))
                 nFailedLeptonsZ2 = nFailedLeptons3 + nFailedLeptons4
                 
-                if (nFailedLeptonsZ2 == 1):
-                    fr_bool_3 = (not(lep_tight[2] and ((abs(idL[2])==11) or (abs(idL[2])==13 and lep_iso[2]<0.35))))
-                    fr_3 = fr_bool_3 * (fr3/(1-fr3))
+                if nFailedLeptonsZ2 == 0:
+                    continue
+                channel = None
+                total_id = sum(abs(pdg) for pdg in idL)
+                if total_id == 44:
+                    channel = "4e"
+                elif total_id == 52:
+                    channel = "4mu"
+                elif total_id == 48:
+                    z2_id = abs(idL[2]) + abs(idL[3])
+                    if z2_id == 26:
+                        channel = "2e2mu"
+                    elif z2_id == 22:
+                        channel = "2mu2e"
 
-                    fr_bool_4 = (not(lep_tight[3] and ((abs(idL[3])==11) or (abs(idL[3])==13 and lep_iso[3]<0.35))))
-                    fr_4 = fr_bool_4 * (fr4/(1-fr4))
-
-                    fr = fr_3 + fr_4
-                    h1D_m4l_SR_3P1F.Fill(fill_var, weight * fr)
-                    
-                    if ((abs(idL[0])+abs(idL[1])+abs(idL[2])+abs(idL[3]))==44):
-                        h1D_m4l_SR_3P1F_4e.Fill(fill_var, weight* fr)
-                        
-                    if ((abs(idL[0])+abs(idL[1])+abs(idL[2])+abs(idL[3]))==52):
-                        h1D_m4l_SR_3P1F_4mu.Fill(fill_var, weight* fr)
-                    
-                    if ((abs(idL[0])+abs(idL[1])+abs(idL[2])+abs(idL[3]))==48):
-                        if ((abs(idL[2])+abs(idL[3]))== 26):
-                            h1D_m4l_SR_3P1F_2e2mu.Fill(fill_var, weight* fr)
-
-                        if ((abs(idL[2])+abs(idL[3]))== 22):
-                            h1D_m4l_SR_3P1F_2mu2e.Fill(fill_var, weight* fr)
-                
-                elif (nFailedLeptonsZ2 == 2):
-                    fr= (fr3/(1-fr3)) * (fr4/(1-fr4))
-                    fr2 =(fr3/(1-fr3)) + (fr4/(1-fr4))
-                    
-                    # *Add_2P2F* represents 2P2F contribution in 3P1F
-                    h1D_m4l_Add_2P2F.Fill(fill_var, weight * fr2)
-                    h1D_m4l_SR_2P2F.Fill(fill_var, weight * fr)
-
-                    if ((abs(idL[0])+abs(idL[1])+abs(idL[2])+abs(idL[3]))==44):
-                        h1D_m4l_SR_2P2F_4e.Fill(fill_var, weight* fr)
-                        h1D_m4l_Add_2P2F_4e.Fill(fill_var, weight * fr2)
-                        
-                    if ((abs(idL[0])+abs(idL[1])+abs(idL[2])+abs(idL[3]))==52):
-                        h1D_m4l_SR_2P2F_4mu.Fill(fill_var, weight* fr)
-                        h1D_m4l_Add_2P2F_4mu.Fill(fill_var, weight * fr2)
-                        
-                    if ((abs(idL[0])+abs(idL[1])+abs(idL[2])+abs(idL[3]))==48):
-                        if ((abs(idL[2])+abs(idL[3]))== 26):
-                            h1D_m4l_SR_2P2F_2e2mu.Fill(fill_var, weight* fr)
-                            h1D_m4l_Add_2P2F_2e2mu.Fill(fill_var, weight * fr2)
-                            
-                        if ((abs(idL[2])+abs(idL[3]))== 22):
-                            h1D_m4l_SR_2P2F_2mu2e.Fill(fill_var, weight* fr)
-                            h1D_m4l_Add_2P2F_2mu2e.Fill(fill_var, weight * fr2)
-                    
-          
-    sr_hists = {
-        "h1D_m4l_SR_2P2F": h1D_m4l_SR_2P2F,
-        "h1D_m4l_SR_3P1F": h1D_m4l_SR_3P1F,
-        "h1D_m4l_Add_2P2F": h1D_m4l_Add_2P2F,
-        "h1D_m4l_SR_2P2F_4e": h1D_m4l_SR_2P2F_4e,
-        "h1D_m4l_SR_3P1F_4e": h1D_m4l_SR_3P1F_4e,
-        "h1D_m4l_Add_2P2F_4e": h1D_m4l_Add_2P2F_4e,
-        "h1D_m4l_SR_2P2F_4mu": h1D_m4l_SR_2P2F_4mu,
-        "h1D_m4l_SR_3P1F_4mu": h1D_m4l_SR_3P1F_4mu,
-        "h1D_m4l_Add_2P2F_4mu": h1D_m4l_Add_2P2F_4mu,
-        "h1D_m4l_SR_2P2F_2e2mu": h1D_m4l_SR_2P2F_2e2mu,
-        "h1D_m4l_SR_3P1F_2e2mu": h1D_m4l_SR_3P1F_2e2mu,
-        "h1D_m4l_Add_2P2F_2e2mu": h1D_m4l_Add_2P2F_2e2mu,
-        "h1D_m4l_SR_2P2F_2mu2e": h1D_m4l_SR_2P2F_2mu2e,
-        "h1D_m4l_SR_3P1F_2mu2e": h1D_m4l_SR_3P1F_2mu2e,
-        "h1D_m4l_Add_2P2F_2mu2e": h1D_m4l_Add_2P2F_2mu2e,
-    }
-
-    if write_output:
-        _write_estimateZX_histograms(
-            _pack_estimateZX_histograms(sr_hists),
-            Nickname,
-            {
-                "h1D_FRel_EB": h1D_FRel_EB,
-                "h1D_FRel_EE": h1D_FRel_EE,
-                "h1D_FRmu_EB": h1D_FRmu_EB,
-                "h1D_FRmu_EE": h1D_FRmu_EE,
-            },
-            varName=varName,
-            fr_tag=fr_tag,
-        )
-        FR_file.Close()
-    else:
-        FR_file.Close()
-        return _pack_estimateZX_histograms(sr_hists)
-
-    
-    
+                for tag, rates in rates_by_tag.items():
+                    fr3 = getFR(idL[2], pTL[2], etaL[2], **rates)
+                    fr4 = getFR(idL[3], pTL[3], etaL[3], **rates)
+                    odds3 = fr3 / (1 - fr3)
+                    odds4 = fr4 / (1 - fr4)
+                    hists = hists_by_tag[tag]
+                    if nFailedLeptonsZ2 == 1:
+                        fr = nFailedLeptons3 * odds3 + nFailedLeptons4 * odds4
+                        fills = (("h1D_m4l_SR_3P1F", fr),)
+                    else:
+                        fills = (("h1D_m4l_SR_2P2F", odds3 * odds4),
+                                 ("h1D_m4l_Add_2P2F", odds3 + odds4))
+                    for key, factor in fills:
+                        hists[key].Fill(fill_var, weight * factor)
+                        if channel:
+                            hists[key + "_" + channel].Fill(fill_var, weight * factor)
+    return hists_by_tag

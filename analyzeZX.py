@@ -87,29 +87,15 @@ def _chunk_dirname(chunk_path):
     return os.path.basename(os.path.dirname(path))
 
 
-def _cleaned_vbs_jets(event, lep_etas, lep_phis):
-    """Jets passing our kinematics/ID and the inclusive CJLST cleaning mask."""
-    cleaned = []  # (pt, TLorentzVector) of jets surviving cleaning
+def _cleaned_jet_indices(event):
+    """Indices passing the inclusive CJLST mask and our jet cuts."""
     for ij in range(event.nJet):
-        jpt = event.Jet_pt[ij]
-        if jpt <= VBS_JET_PT_MIN:
-            continue
-        jeta = event.Jet_eta[ij]
-        if abs(jeta) >= VBS_JET_ETA_MAX:
+        if event.Jet_pt[ij] <= VBS_JET_PT_MIN or abs(event.Jet_eta[ij]) >= VBS_JET_ETA_MAX:
             continue
         if VBS_JET_ID is not None and event.Jet_jetId[ij] != VBS_JET_ID:
             continue
-        jphi = event.Jet_phi[ij]
-        # Inclusive CJLST cleaning: any set mask bit vetoes the jet.
-        # The mask includes relevant leptons and their accepted FSR photons.
-        if event.Jet_ZZMask[ij] != 0:
-            continue
-        jet = ROOT.TLorentzVector()
-        jet.SetPtEtaPhiM(jpt, jeta, jphi, event.Jet_mass[ij])
-        cleaned.append((jpt, jet))
-
-    cleaned.sort(key=lambda x: x[0], reverse=True)
-    return cleaned
+        if event.Jet_ZZMask[ij] == 0:
+            yield ij
 
 
 def _pass_vbs_jets(event, lep_etas, lep_phis):
@@ -118,11 +104,17 @@ def _pass_vbs_jets(event, lep_etas, lep_phis):
     The new inclusive Jet_ZZMask supplies cleaning; our own jet kinematic and
     ID cuts are applied before selecting the leading pair and requiring mjj.
     """
-    cleaned = _cleaned_vbs_jets(event, lep_etas, lep_phis)
+    cleaned = list(_cleaned_jet_indices(event))
     if len(cleaned) < VBS_NJET_MIN:
         return False
 
-    mjj = (cleaned[0][1] + cleaned[1][1]).M()
+    cleaned.sort(key=lambda ij: event.Jet_pt[ij], reverse=True)
+    jets = []
+    for ij in cleaned[:2]:
+        jet = ROOT.TLorentzVector()
+        jet.SetPtEtaPhiM(event.Jet_pt[ij], event.Jet_eta[ij], event.Jet_phi[ij], event.Jet_mass[ij])
+        jets.append(jet)
+    mjj = (jets[0] + jets[1]).M()
     return mjj > VBS_MJJ_MIN
 
 
@@ -1126,6 +1118,56 @@ def require_inclusive_jet_mask(tree):
         raise RuntimeError("Jet_ZZMask is boolean: this is the old cleaning, not the new bitmask")
 
 
+# Events branches used in the merged-tree workers. Include collection counters
+# for variable-length NanoAOD arrays. SR-only samples can lack the CR branches.
+_LEPTON_BRANCHES = (
+    "nLepton", "nElectron", "nMuon", "Lepton_ZZFullSel", "Lepton_pdgId",
+    "Lepton_pt", "Lepton_eta", "Lepton_phi", "Lepton_mass",
+    "Electron_pfRelIso03FsrCorr", "Muon_pfRelIso03FsrCorr",
+)
+_CR_BRANCHES = (
+    "ZLLbest2P2FIdx", "ZLLbest3P1FIdx", "nZLLCand", "ZLLCand_mass",
+    "ZLLCand_Z1l1Idx", "ZLLCand_Z1l2Idx", "ZLLCand_Z2l1Idx", "ZLLCand_Z2l2Idx",
+)
+_JET_BRANCHES = ("nJet", "Jet_pt", "Jet_eta", "Jet_jetId", "Jet_ZZMask")
+_VBS_BRANCHES = ("Jet_phi", "Jet_mass", "ZLLCand_Z1mass", "ZLLCand_Z2mass")
+
+
+def configure_range_reads(tree, entry_range, is_data, vbs, stage1_var=None):
+    """Read and prefetch only the needed columns within this worker's range."""
+    branches = _LEPTON_BRANCHES
+    if not is_data:
+        branches += ("overallEventWeight",)
+    if stage1_var is None or stage1_var == "ptl3":
+        branches += _CR_BRANCHES
+    if vbs or stage1_var is not None:
+        branches += _JET_BRANCHES
+    if vbs:
+        branches += _VBS_BRANCHES
+    if stage1_var is not None:
+        branches += ("bestZIdx", "ZLCand_lepIdx", "nZCand", "ZCand_l1Idx", "ZCand_l2Idx")
+        if not is_data:
+            branches += ("Electron_genPartFlav", "Muon_genPartFlav")
+        if stage1_var in ("ptl3", "mEt"):
+            branches += ("PFMET_pt", "MET_pt")
+        if stage1_var == "ptl3":
+            branches += (
+                "bestCandIdx", "nZZCand", "ZZCand_mass", "ZZCand_Z1l1Idx",
+                "ZZCand_Z1l2Idx", "ZZCand_Z2l1Idx", "ZZCand_Z2l2Idx",
+            )
+            if vbs:
+                branches += ("ZZCand_Z1mass", "ZZCand_Z2mass")
+
+    tree.SetBranchStatus("*", 0)
+    tree.SetCacheSize(32 * 1024 * 1024)
+    tree.SetCacheEntryRange(*entry_range)
+    for name in branches:
+        if tree.GetBranch(name):
+            tree.SetBranchStatus(name, 1)
+            tree.AddBranchToCache(name)
+    tree.StopCacheLearningPhase()
+
+
 def iter_tree_entries(tree, entry_range=None):
     """Read a half-open entry range without scanning earlier entries."""
     if entry_range is None:
@@ -1512,14 +1554,10 @@ def analyzeZX(
                     h1D_FRmu_EE.Fill(FillVar, weight)
   
             if (varName in ("ptl3", "ptl3wide", "mZ1", "mEt")) and TestVar:
-                cleaned_jets = _cleaned_vbs_jets(
-                    event,
-                    [lep_1.Eta(), lep_2.Eta(), etaL3],
-                    [lep_1.Phi(), lep_2.Phi(), phiL3],
-                )
+                n_cleaned = sum(1 for _ in _cleaned_jet_indices(event))
                 for tag, min_jets, max_jets in _fr_jet_categories(varName):
-                    if (len(cleaned_jets) >= min_jets
-                            and (max_jets is None or len(cleaned_jets) <= max_jets)):
+                    if (n_cleaned >= min_jets
+                            and (max_jets is None or n_cleaned <= max_jets)):
                         _fill_fr_hist_set(
                             jet_fr_hists[tag],
                             idL3,
@@ -1562,9 +1600,8 @@ def analyzeZX(
   
 
         elif (
-            has_zll_candidate
+            varName == "ptl3" and has_zll_candidate
             and ((event.ZLLbest2P2FIdx >= 0) or (event.ZLLbest3P1FIdx >= 0))
-            and varName == "ptl3"
         ):
             for zllIdx in (event.ZLLbest3P1FIdx, event.ZLLbest2P2FIdx):
                 if zllIdx < 0:
@@ -1649,7 +1686,7 @@ def analyzeZX(
                             h1D_m4l_2P2F_2e2mu.Fill(m4l, weight)
                             _fill_cr_origins(CR, CRregion._2P2F_2e2mu, isData, event, lep_Hindex, m4l, weight, failed_z2_positions)
                 
-        elif (event.bestCandIdx >= 0) and (varName == "ptl3"):
+        elif varName == "ptl3" and event.bestCandIdx >= 0:
             # 4P signal region: full H4l candidates (not ZLL CR indices).
             zzIdx = event.bestCandIdx
             lep_Hindex = [
