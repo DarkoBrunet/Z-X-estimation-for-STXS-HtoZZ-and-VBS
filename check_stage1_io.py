@@ -53,7 +53,7 @@ def compare(reference, result):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path, help="Previous analyzeZX.py")
-    parser.add_argument("--var", default="ptl3", choices=("ptl3", "ptl3wide", "mZ1", "mEt"))
+    parser.add_argument("--var", default="ptl3", choices=("ptl3", "ptl3wide", "mZ1", "mEt", "mEtZWindow"))
     parser.add_argument("--sample", default="ZZ")
     parser.add_argument("--entries", type=int, default=10000)
     args = parser.parse_args()

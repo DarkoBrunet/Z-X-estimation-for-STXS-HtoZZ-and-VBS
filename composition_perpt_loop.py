@@ -34,7 +34,7 @@ import re
 import sys
 
 import ROOT
-from analyzeZX import iter_tree_entries, require_inclusive_jet_mask
+from analyzeZX import stage1_fr_path, iter_tree_entries, require_inclusive_jet_mask
 
 
 _EOS = "/eos/user/b/brunetd"
@@ -50,8 +50,8 @@ if VBS:
     OUT_DIR = os.path.join(STAGE1_DIR, "final_numbers")
     DATA_FR_FILES = {
         "nominal": os.path.join(STAGE1_DIR, "Hist_Data_ptl3_Data.root"),
-        "ge1j": os.path.join(STAGE1_DIR, "Hist_Data_ptl3_VBSFR_ge1j_Data.root"),
-        "ge2j": os.path.join(STAGE1_DIR, "Hist_Data_ptl3_VBSFR_ge2j_Data.root"),
+        "ge1j": stage1_fr_path(STAGE1_DIR, "Data", "ptl3", "Data", "ge1j"),
+        "ge2j": stage1_fr_path(STAGE1_DIR, "Data", "ptl3", "Data", "ge2j"),
     }
     FR_TAGS = ("nominal", "ge1j", "ge2j")
     NBINS = 51
@@ -67,8 +67,8 @@ else:
     OUT_DIR = os.path.join(HTOZZ_DIR, "stage2", "final_numbers")
     DATA_FR_FILES = {
         "nominal": os.path.join(STAGE1_DIR, "Hist_Data_ptl3_Data.root"),
-        "ge1j": os.path.join(STAGE1_DIR, "Hist_Data_ptl3_VBSFR_ge1j_Data.root"),
-        "ge2j": os.path.join(STAGE1_DIR, "Hist_Data_ptl3_VBSFR_ge2j_Data.root"),
+        "ge1j": stage1_fr_path(STAGE1_DIR, "Data", "ptl3", "Data", "ge1j"),
+        "ge2j": stage1_fr_path(STAGE1_DIR, "Data", "ptl3", "Data", "ge2j"),
     }
     FR_TAGS = ("nominal", "ge1j", "ge2j")
     NBINS = 40

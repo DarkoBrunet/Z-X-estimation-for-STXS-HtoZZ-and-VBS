@@ -32,7 +32,7 @@ from analyzeZX import (
 )
 # Fill variables produced by one stage-1 campaign. Each name is a separate
 # Condor submit (Hist_*_<var>_*.root). There is no sideband variable.
-STAGE_VARIABLES = ("ptl3", "mZ1", "mEt")
+STAGE_VARIABLES = ("ptl3", "mZ1", "mEt", "mEtZWindow")
 DIAGNOSTIC_VARIABLES = ("ptl3wide",)
 
 
@@ -185,11 +185,11 @@ fileList = [
 # Nicknames label output ROOT files (Hist_MC_ptl3_<nickname>.root). DY50 = DYJetsToLL M(ll)>50 GeV (not 50 fb-1).
 RootNickNames = ["Data", "DY50", "TT", "WZ", "ZZ"]
 
-varName = "all"  # iterates STAGE_VARIABLES: ptl3, mZ1, mEt
+varName = "all"  # iterates STAGE_VARIABLES
 
 
 def stage_variables(requested):
-    """Return the variables to run. 'all' is ptl3, mZ1, mEt."""
+    """Return the variables to run. 'all' runs every standard variable."""
     if requested in (None, "", "all"):
         return list(STAGE_VARIABLES)
     if requested not in STAGE_VARIABLES + DIAGNOSTIC_VARIABLES:

@@ -3,7 +3,7 @@ import ROOT
 import math
 import os
 from ROOT import TColor
-from analyzeZX import setCavasAndStyles, m4l_plot_config, VBS, MZ1_JET_CATEGORIES, PTL3_JET_CATEGORIES
+from analyzeZX import stage1_fr_path, setCavasAndStyles, m4l_plot_config, VBS, MZ1_JET_CATEGORIES, PTL3_JET_CATEGORIES
 _EOS_USER = "/eos/user/b/brunetd"
 HTOZZ_EOS_DIR = os.path.join(_EOS_USER, "ZplusXpython_HtoZZ2024")
 VBS_EOS_DIR = os.path.join(_EOS_USER, "ZpXVBS2024_results")
@@ -67,6 +67,11 @@ def _make_stack_frame(name, cfg):
     frame.GetYaxis().SetTitleOffset(1.25)
     frame.GetZaxis().SetLabelOffset(0.007)
     return frame
+
+# The VBS CR requires at least two jets. HtoZZ currently uses inclusive CRs.
+CR_DATA_ESTIMATE = "estimateZXData_ge2j" if VBS else "estimateZXData"
+CR_OVERLAY_LABEL = "2P2F contribution (#geq2 jet FR)" if VBS else "2P2F contribution"
+
 
 def CRPlot():
     m4l_cfg = m4l_plot_config()
@@ -175,7 +180,7 @@ def CRPlot():
             entry.SetMarkerStyle(21)
             entry.SetMarkerSize(1)
             entry.SetTextFont(42)
-            entry=leg.AddEntry("NULL","2P2F contribution","F")
+            entry=leg.AddEntry("NULL",CR_OVERLAY_LABEL,"F")
             entry.SetFillStyle(4000)
             entry.SetLineColor(6)
             entry.SetLineStyle(1)
@@ -284,7 +289,7 @@ def CRPlot():
         A.Draw("hist same")
         dataPlot.Draw("same e1 goff")
         if ( p>4 ):
-            _file2p2f = ROOT.TFile(_resolve_estimate_file("estimateZXData"), "READ")
+            _file2p2f = ROOT.TFile(_resolve_estimate_file(CR_DATA_ESTIMATE), "READ")
             histPlot2p2f = _file2p2f.Get("h1D_m4l_Add_"+histName[p-5])
             
             print("2P2F contr:= " + str(histPlot2p2f.Integral()))
@@ -482,7 +487,7 @@ def CRMatchPlot(sample=None):
         dataPlot.Draw("same e1 goff")
         if (p > 4):
         
-            _fileD = ROOT.TFile(_resolve_estimate_file("estimateZXData"), "READ")
+            _fileD = ROOT.TFile(_resolve_estimate_file(CR_DATA_ESTIMATE), "READ")
             histPlot1 = _fileD.Get("h1D_m4l_Add_"+dataName[p-5]).Clone("h1D_m4l_Add_"+dataName[p-5]+"_match")
             histPlot1.SetDirectory(0)
             for process in ("ZZ", "WZ"):
@@ -491,7 +496,7 @@ def CRMatchPlot(sample=None):
                 process_file.Close()
             print ("h1D_m4l_Add_"+dataName[p-5])
             print (histPlot1.Integral())
-            leg.AddEntry(histPlot1,"2P2F contr smooth","F")
+            leg.AddEntry(histPlot1,CR_OVERLAY_LABEL if VBS else "2P2F contr smooth","F")
             histPlot1.SetFillColor(0)
             histPlot1.SetLineColor(6)
             histPlot1.SetLineWidth(2)
@@ -1306,18 +1311,14 @@ ND_JET_LABELS = {
 
 
 def _nd_process_hist_path(var_name, process_name, jet_tag=None):
-    if jet_tag is None:
-        if process_name == "Data":
-            return "Hist_Data_%s_Data.root" % var_name
-        return "Hist_MC_%s_%s.root" % (var_name, process_name)
-    if process_name == "Data":
-        return "Hist_Data_%s_VBSFR_%s_Data.root" % (var_name, jet_tag)
-    return "Hist_MC_%s_VBSFR_%s_%s.root" % (var_name, jet_tag, process_name)
+    kind = "Data" if process_name == "Data" else "MC"
+    return stage1_fr_path("", kind, var_name, process_name, jet_tag)
 
 
 def PlotNDProcess(Type, VarP, jet_tag=None):
 
-    plot_dir = MET_PLOT_DIR if VarP == "mEt" else Z1L_PLOT_DIR
+    is_met = VarP in ("mEt", "mEtZWindow")
+    plot_dir = MET_PLOT_DIR if is_met else Z1L_PLOT_DIR
     out_suffix = "" if jet_tag is None else "_%s" % jet_tag
     if not os.path.isfile(_nd_process_hist_path(VarP, "Data", jet_tag)):
         print("PlotNDProcess: skipping, missing %s" % _nd_process_hist_path(VarP, "Data", jet_tag))
@@ -1376,7 +1377,7 @@ def PlotNDProcess(Type, VarP, jet_tag=None):
         entry.SetMarkerStyle(21)
         entry.SetMarkerSize(1)
         entry.SetTextFont(62)
-        if VarP in ("ptl3", "mZ1", "ptl3wide", "mEt"):
+        if VarP in ("ptl3", "mZ1", "ptl3wide", "mEt", "mEtZWindow"):
             mode_label = "VBS" if VBS else "HtoZZ"
             entry = leg.AddEntry(
                 ROOT.nullptr, mode_label + " Z+1L: " + ND_JET_LABELS[jet_tag], ""
@@ -1384,6 +1385,8 @@ def PlotNDProcess(Type, VarP, jet_tag=None):
             entry.SetTextFont(42)
             if VarP == "ptl3wide":
                 leg.AddEntry(ROOT.nullptr, "No Z-mass window or MET cut", "")
+            elif VarP == "mEtZWindow":
+                leg.AddEntry(ROOT.nullptr, "|m_{Z1} - 91.188 GeV| < 7 GeV", "")
         entry=leg.AddEntry(ROOT.nullptr,"Data","LP")
         entry.SetLineColor(1)
         entry.SetLineStyle(1)
@@ -1480,9 +1483,9 @@ def PlotNDProcess(Type, VarP, jet_tag=None):
                     dataPlot.GetYaxis().SetTitle("Events/3 GeV")
                 if (VarP=="mZ1"):
                     dataPlot.GetXaxis().SetTitle("m_{Z_{1}} (GeV)")
-                if (VarP == "mEt"):
+                if is_met:
                     dataPlot.GetYaxis().SetTitle("Events/5 GeV")
-                if (VarP == "mEt"):
+                if is_met:
                     dataPlot.GetXaxis().SetTitle("E_{T_{miss}} (GeV)")
                 if (VarP in ("ptl3", "ptl3wide")):
                     if VarP == "ptl3wide":
@@ -1490,7 +1493,7 @@ def PlotNDProcess(Type, VarP, jet_tag=None):
                         dataPlot.GetYaxis().SetTitle("Events / bin")
                     dataPlot.GetXaxis().SetRangeUser(5,80)
                     dataPlot.SetMinimum(0)
-                if (VarP == "mEt"):
+                if is_met:
                     dataPlot.GetXaxis().SetRangeUser(0,50)
                     dataPlot.GetYaxis().SetRangeUser(0,1.5*dataPlot.GetMaximum())
                 
@@ -1553,7 +1556,7 @@ def PlotNDProcess(Type, VarP, jet_tag=None):
 
         if (VarP == "mZ1"):
             dataPlot.GetXaxis().SetRangeUser(60,120)
-        elif (VarP == "mEt"):
+        elif is_met:
             dataPlot.GetXaxis().SetRangeUser(0,50)
 
         A.Draw("hist same goff")
@@ -1585,14 +1588,13 @@ def PlotNDProcess(Type, VarP, jet_tag=None):
         c1.SaveAs(plot_dir+"/"+VarP+histName[p]+"_"+Type+"_process_auto"+out_suffix+".pdf")
 
 def _nd_id_hist_path(var_name, process_name, jet_tag=None):
-    if jet_tag is None:
-        return "Hist_ID_%s_%s.root" % (var_name, process_name)
-    return "Hist_ID_%s_VBSFR_%s_%s.root" % (var_name, jet_tag, process_name)
+    return stage1_fr_path("", "ID", var_name, process_name, jet_tag)
 
 
 def PlotNDMatched(Type, VarP, jet_tag=None):
 
-    plot_dir = MET_PLOT_DIR if VarP == "mEt" else Z1L_PLOT_DIR
+    is_met = VarP in ("mEt", "mEtZWindow")
+    plot_dir = MET_PLOT_DIR if is_met else Z1L_PLOT_DIR
     out_suffix = "" if jet_tag is None else "_%s" % jet_tag
     data_path = _nd_process_hist_path(VarP, "Data", jet_tag)
     if not os.path.isfile(data_path):
@@ -1645,7 +1647,7 @@ def PlotNDMatched(Type, VarP, jet_tag=None):
         entry.SetMarkerStyle(21)
         entry.SetMarkerSize(1)
         entry.SetTextFont(62)
-        if VarP in ("ptl3", "mZ1", "ptl3wide", "mEt"):
+        if VarP in ("ptl3", "mZ1", "ptl3wide", "mEt", "mEtZWindow"):
             mode_label = "VBS" if VBS else "HtoZZ"
             entry = leg.AddEntry(
                 ROOT.nullptr, mode_label + " Z+1L: " + ND_JET_LABELS[jet_tag], ""
@@ -1653,6 +1655,8 @@ def PlotNDMatched(Type, VarP, jet_tag=None):
             entry.SetTextFont(42)
             if VarP == "ptl3wide":
                 leg.AddEntry(ROOT.nullptr, "No Z-mass window or MET cut", "")
+            elif VarP == "mEtZWindow":
+                leg.AddEntry(ROOT.nullptr, "|m_{Z1} - 91.188 GeV| < 7 GeV", "")
         
         _file1 = ROOT.TFile(_nd_process_hist_path(VarP, "Data", jet_tag), "READ")
 
@@ -1685,9 +1689,9 @@ def PlotNDMatched(Type, VarP, jet_tag=None):
             dataPlot.GetYaxis().SetTitle("Events/3 GeV")
         if (VarP=="mZ1"):
             dataPlot.GetXaxis().SetTitle("m_{Z_{1}} (GeV)")
-        if (VarP == "mEt"):
+        if is_met:
             dataPlot.GetYaxis().SetTitle("Events/5 GeV")
-        if (VarP == "mEt"):
+        if is_met:
             dataPlot.GetXaxis().SetTitle("E_{T_{miss}} (GeV)")
         if (VarP in ("ptl3", "ptl3wide")):
             if VarP == "ptl3wide":
@@ -1695,7 +1699,7 @@ def PlotNDMatched(Type, VarP, jet_tag=None):
                 dataPlot.GetYaxis().SetTitle("Events / bin")
             dataPlot.GetXaxis().SetRangeUser(5,80)
             dataPlot.SetMinimum(0)
-        if (VarP == "mEt"):
+        if is_met:
             dataPlot.GetXaxis().SetRangeUser(0,50)
             dataPlot.GetYaxis().SetRangeUser(0,1.5*dataPlot.GetMaximum())
         
@@ -1707,7 +1711,7 @@ def PlotNDMatched(Type, VarP, jet_tag=None):
         if (VarP=="mZ1"):
             dataPlot.GetYaxis().SetTitle("Events/3 GeV")
             dataPlot.GetXaxis().SetTitle("m_{Z_{1}} (GeV)")
-        if (VarP == "mEt"):
+        if is_met:
             dataPlot.GetYaxis().SetTitle("Events/5 GeV")
             dataPlot.GetXaxis().SetTitle("E_{T_{miss}} (GeV)")
         
@@ -1874,7 +1878,7 @@ def PlotNDMatched(Type, VarP, jet_tag=None):
 
         if (VarP == "mZ1"):
             dataPlot.GetXaxis().SetRangeUser(60,120)
-        elif (VarP == "mEt"):
+        elif is_met:
             dataPlot.GetXaxis().SetRangeUser(0,50)
 
         dataPlot.Draw("e1 goff")
@@ -1915,38 +1919,17 @@ def PlotNDMatched(Type, VarP, jet_tag=None):
 
 
 def PlotFRvsPtl3():
-    # (data file, WZ-removed file, output-name suffix, legend tag). The ge1j/ge2j
-    # variants only exist when VBS=True; they are skipped gracefully otherwise.
-    fr_variants = [
-        ("Hist_Data_ptl3_Data.root", "Hist_Data_ptl3_WZremoved.root", "", " (inclusive / nominal)"),
-        (
-            "Hist_Data_ptl3_VBSFR_eq0j_Data.root",
-            "Hist_Data_ptl3_VBSFR_eq0j_WZremoved.root",
-            "_eq0j",
-            " (exactly 0 jets)",
-        ),
-        (
-            "Hist_Data_ptl3_VBSFR_eq1j_Data.root",
-            "Hist_Data_ptl3_VBSFR_eq1j_WZremoved.root",
-            "_eq1j",
-            " (exactly 1 jet)",
-        ),
-        (
-            "Hist_Data_ptl3_VBSFR_ge1j_Data.root",
-            "Hist_Data_ptl3_VBSFR_ge1j_WZremoved.root",
-            "_ge1j",
-            " (#geq1 jet)",
-        ),
-        (
-            "Hist_Data_ptl3_VBSFR_ge2j_Data.root",
-            "Hist_Data_ptl3_VBSFR_ge2j_WZremoved.root",
-            "_ge2j",
-            " (#geq2 jets)",
-        ),
-    ]
-    for data_path, wz_path, out_suffix, tag in fr_variants:
-        _plot_fr_vs_ptl3_variant(data_path, wz_path, out_suffix, tag)
-
+    fr_variants = (
+        (None, " (inclusive / nominal)"),
+        ("eq0j", " (exactly 0 jets)"),
+        ("eq1j", " (exactly 1 jet)"),
+        ("ge1j", " (#geq1 jet)"),
+        ("ge2j", " (#geq2 jets)"),
+    )
+    for tag, label in fr_variants:
+        data_path = stage1_fr_path(STAGE1_DIR, "Data", "ptl3", "Data", tag)
+        wz_path = stage1_fr_path(STAGE1_DIR, "Data", "ptl3", "WZremoved", tag)
+        _plot_fr_vs_ptl3_variant(data_path, wz_path, "_" + tag if tag else "", label)
 
 
 def PlotFRJetComparison():
@@ -1978,16 +1961,16 @@ def PlotFRJetComparison():
                     for sample in ("ZZ", "WZ", "TT", "DY50")]
         for tag, label, color, marker in tags:
             tag_label = tag or "nominal"
-            data_name = ("Hist_Data_ptl3_VBSFR_%s_WZremoved.root" % tag
-                         if tag else "Hist_Data_ptl3_WZremoved.root")
-            data_file = open_required(os.path.join(STAGE1_DIR, data_name))
-            source_files = [open_required(os.path.join(STAGE1_DIR,
-                ("Hist_ID_ptl3_VBSFR_%s_%s.root" % (tag, sample) if tag else
-                 "Hist_ID_ptl3_%s.root" % sample))) for sample in ("ZZ", "TT", "DY50")]
+            data_path = stage1_fr_path(STAGE1_DIR, "Data", "ptl3", "WZremoved", tag)
+            data_file = open_required(data_path)
+            source_files = [
+                open_required(stage1_fr_path(STAGE1_DIR, "ID", "ptl3", sample, tag))
+                for sample in ("ZZ", "TT", "DY50")
+            ]
             for region in regions:
                 hist = data_file.Get(fr_names[region])
                 if not hist:
-                    raise RuntimeError("Missing %s in %s" % (fr_names[region], data_name))
+                    raise RuntimeError("Missing %s in %s" % (fr_names[region], data_path))
                 hist = hist.Clone("jetcompare_data_%s_%s" % (tag_label, region))
                 hist.SetDirectory(0)
                 curves["data", region].append((hist, label, color, marker))
@@ -2052,8 +2035,7 @@ def PlotFRRegionComparison(mode=None):
                "ME": ("Muon endcap", "Data_FRmu_EE")}
     curves = {}
     files = []
-    def open_required(name):
-        path = os.path.join(input_dir, name)
+    def open_required(path):
         f = ROOT.TFile.Open(path, "READ")
         if not f or f.IsZombie():
             raise RuntimeError("Cannot open " + path)
@@ -2061,16 +2043,16 @@ def PlotFRRegionComparison(mode=None):
         return f
 
     try:
-        cr_files = [open_required("Hist_ID_ptl3_%s.root" % sample)
+        cr_files = [open_required(os.path.join(input_dir, "Hist_ID_ptl3_%s.root" % sample))
                     for sample in ("ZZ", "WZ", "TT", "DY50")]
         for tag, label in tags:
             tag_name = tag or "inclusive"
-            data_name = ("Hist_Data_ptl3_VBSFR_%s_WZremoved.root" % tag
-                         if tag else "Hist_Data_ptl3_WZremoved.root")
-            data_file = open_required(data_name)
-            source_files = [open_required(
-                "Hist_ID_ptl3_VBSFR_%s_%s.root" % (tag, sample) if tag else
-                "Hist_ID_ptl3_%s.root" % sample) for sample in ("ZZ", "TT", "DY50")]
+            data_path = stage1_fr_path(input_dir, "Data", "ptl3", "WZremoved", tag)
+            data_file = open_required(data_path)
+            source_files = [
+                open_required(stage1_fr_path(input_dir, "ID", "ptl3", sample, tag))
+                for sample in ("ZZ", "TT", "DY50")
+            ]
             for region, (_, data_name) in regions.items():
                 data = data_file.Get(data_name)
                 if not data:
@@ -2338,7 +2320,7 @@ def PlotFRvsMZ1():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Draw Z+X analysis plots")
     parser.add_argument(
-        "--var", choices=("all", "ptl3", "mZ1", "mEt", "ptl3wide"), default="all",
+        "--var", choices=("all", "ptl3", "mZ1", "mEt", "mEtZWindow", "ptl3wide"), default="all",
         help="Draw only this variable; mZ1/mEt do not read stage-2 outputs",
     )
     args = parser.parse_args()
@@ -2371,7 +2353,7 @@ if __name__ == "__main__":
     if args.var in ("all", "mZ1"):
         PlotFRvsMZ1()
 
-    variables = ("ptl3", "mZ1", "mEt") if args.var == "all" else (args.var,)
+    variables = ("ptl3", "mZ1", "mEt", "mEtZWindow") if args.var == "all" else (args.var,)
     for var in variables:
         PlotNDProcess("n", var)
         PlotNDProcess("d", var)
@@ -2380,7 +2362,7 @@ if __name__ == "__main__":
         jet_tags = []
         if var in ("ptl3", "ptl3wide"):
             jet_tags = [tag for tag, _min_jets, _max_jets in PTL3_JET_CATEGORIES]
-        elif var in ("mZ1", "mEt"):
+        elif var in ("mZ1", "mEt", "mEtZWindow"):
             jet_tags = [tag for tag, _min_jets, _max_jets in MZ1_JET_CATEGORIES]
         for jet_tag in jet_tags:
             if not os.path.isfile(_nd_process_hist_path(var, "Data", jet_tag)):

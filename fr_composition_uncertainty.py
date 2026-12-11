@@ -34,6 +34,7 @@ import sys
 
 import ROOT
 from ROOT import TColor
+from analyzeZX import stage1_fr_path
 
 # Analysis mode for this script only (independent of analyzeZX.VBS).
 # False = H->ZZ (inclusive CR, m4l from ~70 GeV); True = VBS-gated CR.
@@ -214,13 +215,7 @@ def _open_mc_files(
         input_dir = INPUT_DIR
     files = []
     for sample in samples:
-        if fr_tag is None:
-            filename = "Hist_ID_%s_%s.root" % (var_name, sample)
-        else:
-            filename = "Hist_ID_%s_VBSFR_%s_%s.root" % (
-                var_name, fr_tag, sample
-            )
-        path = os.path.join(input_dir, filename)
+        path = stage1_fr_path(input_dir, "ID", var_name, sample, fr_tag)
         if not os.path.isfile(path):
             print("WARNING: missing %s — skipping" % path)
             continue
@@ -1016,11 +1011,7 @@ def _cr_weighted_fr_curve(fr_by_origin, perc, keys, out_name, covariance=None):
 
 
 def _wz_removed_data_path(fr_tag):
-    if fr_tag is None:
-        filename = "Hist_Data_ptl3_WZremoved.root"
-    else:
-        filename = "Hist_Data_ptl3_VBSFR_%s_WZremoved.root" % fr_tag
-    return os.path.join(INPUT_DIR, filename)
+    return stage1_fr_path(INPUT_DIR, "Data", "ptl3", "WZremoved", fr_tag)
 
 
 def _fr_to_odds(fr):

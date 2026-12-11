@@ -54,8 +54,22 @@ PTL3_JET_CATEGORIES = [
 ]
 
 
+def stage1_fr_path(directory, kind, variable, sample, tag=None, *, for_output=False):
+    """Read tagged FR files from either naming convention in the selected archive."""
+    prefix = "Hist_%s_%s" % (kind, variable)
+    if tag in (None, "nominal"):
+        return os.path.join(directory, "%s_%s.root" % (prefix, sample))
+    suffix = "%s_%s.root" % (tag, sample)
+    path = os.path.join(directory, "%s_%s" % (prefix, suffix))
+    if not for_output and not os.path.isfile(path):
+        legacy = os.path.join(directory, "%s_VBSFR_%s" % (prefix, suffix))
+        if os.path.isfile(legacy):
+            return legacy
+    return path
+
+
 def _fr_jet_categories(varName):
-    if varName in ("mZ1", "mEt"):
+    if varName in ("mZ1", "mEt", "mEtZWindow"):
         return MZ1_JET_CATEGORIES
     if varName in ("ptl3", "ptl3wide"):
         return PTL3_JET_CATEGORIES
@@ -697,7 +711,7 @@ def _write_analyzeZX_partial(hists, Nickname, varName, isData, out_dir, suffix):
 
     main_file = ROOT.TFile(main_path, "RECREATE")
     single_keys = _ANALYZEZX_SINGLE_KEYS
-    if varName in ("mZ1", "mEt"):
+    if varName in ("mZ1", "mEt", "mEtZWindow"):
         single_keys = single_keys + _ANALYZEZX_MZ1_JET_KEYS
     elif varName in ("ptl3", "ptl3wide"):
         single_keys = single_keys + _ANALYZEZX_PTL3_JET_KEYS
@@ -728,7 +742,7 @@ def _read_analyzeZX_partial(main_path, varName="ptl3"):
     if main_file is None or main_file.IsZombie():
         raise RuntimeError("Cannot open partial Hist file: %s" % main_path)
     single_keys = _ANALYZEZX_SINGLE_KEYS
-    if varName in ("mZ1", "mEt"):
+    if varName in ("mZ1", "mEt", "mEtZWindow"):
         single_keys = single_keys + _ANALYZEZX_MZ1_JET_KEYS
     elif varName in ("ptl3", "ptl3wide"):
         single_keys = single_keys + _ANALYZEZX_PTL3_JET_KEYS
@@ -954,17 +968,13 @@ def _write_analyzeZX_histograms(hists, Nickname, varName, isData, out_dir="."):
 
     SaveRootFile.Close()
 
-    if varName in ("ptl3", "ptl3wide", "mZ1", "mEt"):
+    if varName in ("ptl3", "ptl3wide", "mZ1", "mEt", "mEtZWindow"):
         for tag, _min_jets, _max_jets in _fr_jet_categories(varName):
             fr_hists = {}
             for key in _FR_RAW_KEYS:
                 fr_hists[key] = hists["%s_%s" % (key, tag)]
             _write_fr_histograms_to_file(
-                os.path.join(
-                    out_dir,
-                    "Hist_%s_%s_VBSFR_%s_%s.root"
-                    % (isData_string, varName, tag, Nickname),
-                ),
+                stage1_fr_path(out_dir, isData_string, varName, Nickname, tag, for_output=True),
                 fr_hists,
             )
 
@@ -997,13 +1007,10 @@ def _write_analyzeZX_histograms(hists, Nickname, varName, isData, out_dir="."):
 
     SaveRootFile_Types_of_fake.Close()
 
-    if varName in ("ptl3", "ptl3wide", "mZ1", "mEt"):
+    if varName in ("ptl3", "ptl3wide", "mZ1", "mEt", "mEtZWindow"):
         for tag, _min_jets, _max_jets in _fr_jet_categories(varName):
             tagged_id_file = ROOT.TFile(
-                os.path.join(
-                    out_dir,
-                    "Hist_ID_%s_VBSFR_%s_%s.root" % (varName, tag, Nickname),
-                ),
+                stage1_fr_path(out_dir, "ID", varName, Nickname, tag, for_output=True),
                 "RECREATE",
             )
             for prefix in _ORIGIN_HIST_PREFIXES:
@@ -1148,7 +1155,7 @@ def configure_range_reads(tree, entry_range, is_data, vbs, stage1_var=None):
         branches += ("bestZIdx", "ZLCand_lepIdx", "nZCand", "ZCand_l1Idx", "ZCand_l2Idx")
         if not is_data:
             branches += ("Electron_genPartFlav", "Muon_genPartFlav")
-        if stage1_var in ("ptl3", "mEt"):
+        if stage1_var in ("ptl3", "mEt", "mEtZWindow"):
             branches += ("PFMET_pt", "MET_pt")
         if stage1_var == "ptl3":
             branches += (
@@ -1203,7 +1210,7 @@ def analyzeZX(
     var_nBins = 20
     varAxLabel = "m_{Z1}"
     
-    if (varName=="mEt"):
+    if varName in ("mEt", "mEtZWindow"):
         var_plotHigh = 50
         var_plotLow = 0
         var_nBins = 10
@@ -1276,7 +1283,7 @@ def analyzeZX(
     jet_origin_hists = {}
     jet_bins_el = PtlBins
     jet_bins_mu = PtlBinsMu
-    if varName in ("mZ1", "mEt"):
+    if varName in ("mZ1", "mEt", "mEtZWindow"):
         jet_bins_el = np.linspace(var_plotLow, var_plotHigh, var_nBins + 1)
         jet_bins_mu = jet_bins_el
     for tag, _min_jets, _max_jets in _fr_jet_categories(varName):
@@ -1472,7 +1479,7 @@ def analyzeZX(
             weight = LUMI_INT * event.overallEventWeight / genEventSumw
 
         if (
-            varName in ("ptl3", "mZ1", "mEt", "ptl3wide")
+            varName in ("ptl3", "mZ1", "mEt", "mEtZWindow", "ptl3wide")
             and has_zl_candidate
             and (event.bestZIdx >= 0)
             and (event.ZLCand_lepIdx >= 0)
@@ -1509,8 +1516,8 @@ def analyzeZX(
                 TestVar= 1
                 FillVar= massZ1
             
-            if (varName=="mEt"):
-                TestVar= 1
+            if varName in ("mEt", "mEtZWindow"):
+                TestVar = varName == "mEt" or abs(massZ1 - 91.188) < 7
                 FillVar = getMET_pt(event)
 
             if varName == "ptl3wide":
@@ -1553,7 +1560,7 @@ def analyzeZX(
                     PartOriginFromFlav(isData, event, lep_Hindex, FillVar, weight, Hist_prompt[barrel_endcap_region.ME_n], Hist_fakes[barrel_endcap_region.ME_n],Hist_BDfakes[barrel_endcap_region.ME_n], Hist_conv[barrel_endcap_region.ME_n], False)
                     h1D_FRmu_EE.Fill(FillVar, weight)
   
-            if (varName in ("ptl3", "ptl3wide", "mZ1", "mEt")) and TestVar:
+            if (varName in ("ptl3", "ptl3wide", "mZ1", "mEt", "mEtZWindow")) and TestVar:
                 n_cleaned = sum(1 for _ in _cleaned_jet_indices(event))
                 for tag, min_jets, max_jets in _fr_jet_categories(varName):
                     if (n_cleaned >= min_jets

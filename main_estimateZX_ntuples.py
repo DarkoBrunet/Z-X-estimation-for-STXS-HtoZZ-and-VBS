@@ -8,7 +8,7 @@ import numpy as np
 import ROOT
 from ROOT import TCanvas, TH1F, TF1, TLegend, gPad, THStack, TColor
 
-from analyzeZX import configure_range_reads
+from analyzeZX import configure_range_reads, stage1_fr_path
 from estimateZX import (
     VBS,
     _estimate_output_name,
@@ -35,11 +35,6 @@ from main_FR_CR import (
 )
 
 FR_TAG_CHOICES = ("nominal", "ge1j", "ge2j")
-FAKE_RATE_FILES = {
-    "nominal": "Hist_Data_ptl3_WZremoved.root",
-    "ge1j": "Hist_Data_ptl3_VBSFR_ge1j_WZremoved.root",
-    "ge2j": "Hist_Data_ptl3_VBSFR_ge2j_WZremoved.root",
-}
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 # VBS: stage-2 estimates live next to stage-1 hists in ROOT_FILES/ (overwrite).
 # H->ZZ: stage2/ subdirectory.
@@ -80,7 +75,7 @@ def _manifest_path(var_name):
 
 
 def _fake_rate_path(fr_tag):
-    return os.path.join(STAGE1_HIST_DIR, FAKE_RATE_FILES[fr_tag])
+    return stage1_fr_path(STAGE1_HIST_DIR, "Data", "ptl3", "WZremoved", fr_tag)
 
 
 def build_stage2_batches(var_name):
@@ -127,7 +122,7 @@ def write_stage2_manifest(var_name):
     manifest = {
         "varName": var_name,
         "fr_tags": list(FR_TAG_CHOICES),
-        "fake_rate_files": FAKE_RATE_FILES,
+        "fake_rate_files": {tag: os.path.basename(_fake_rate_path(tag)) for tag in FR_TAG_CHOICES},
         "chunks_per_job": chunks_per_job(),
         "partial_dir": PARTIAL_ESTIMATE_DIR,
         "final_dir": FINAL_ESTIMATE_DIR,

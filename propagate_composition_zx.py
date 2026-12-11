@@ -38,6 +38,7 @@ import os
 import sys
 
 import ROOT
+from analyzeZX import stage1_fr_path
 
 
 _EOS = "/eos/user/b/brunetd"
@@ -56,13 +57,13 @@ if VBS:
     PERPT_MC_FILE = os.path.join(FINAL_DIR, "composition_perpt_mc.root")
     DATA_FR_FILES = {
         "nominal": os.path.join(STAGE1_DIR, "Hist_Data_ptl3_Data.root"),
-        "ge1j": os.path.join(STAGE1_DIR, "Hist_Data_ptl3_VBSFR_ge1j_Data.root"),
-        "ge2j": os.path.join(STAGE1_DIR, "Hist_Data_ptl3_VBSFR_ge2j_Data.root"),
+        "ge1j": stage1_fr_path(STAGE1_DIR, "Data", "ptl3", "Data", "ge1j"),
+        "ge2j": stage1_fr_path(STAGE1_DIR, "Data", "ptl3", "Data", "ge2j"),
     }
     WZ_FR_FILES = {
         "nominal": os.path.join(STAGE1_DIR, "Hist_MC_ptl3_WZ.root"),
-        "ge1j": os.path.join(STAGE1_DIR, "Hist_MC_ptl3_VBSFR_ge1j_WZ.root"),
-        "ge2j": os.path.join(STAGE1_DIR, "Hist_MC_ptl3_VBSFR_ge2j_WZ.root"),
+        "ge1j": stage1_fr_path(STAGE1_DIR, "MC", "ptl3", "WZ", "ge1j"),
+        "ge2j": stage1_fr_path(STAGE1_DIR, "MC", "ptl3", "WZ", "ge2j"),
     }
     ESTIMATE_FILES = {
         "nominal": ("estimateZXData", "estimateZXZZ"),
@@ -79,13 +80,13 @@ else:
     PERPT_MC_FILE = os.path.join(FINAL_DIR, "composition_perpt_mc.root")
     DATA_FR_FILES = {
         "nominal": os.path.join(STAGE1_DIR, "Hist_Data_ptl3_Data.root"),
-        "ge1j": os.path.join(STAGE1_DIR, "Hist_Data_ptl3_VBSFR_ge1j_Data.root"),
-        "ge2j": os.path.join(STAGE1_DIR, "Hist_Data_ptl3_VBSFR_ge2j_Data.root"),
+        "ge1j": stage1_fr_path(STAGE1_DIR, "Data", "ptl3", "Data", "ge1j"),
+        "ge2j": stage1_fr_path(STAGE1_DIR, "Data", "ptl3", "Data", "ge2j"),
     }
     WZ_FR_FILES = {
         "nominal": os.path.join(STAGE1_DIR, "Hist_MC_ptl3_WZ.root"),
-        "ge1j": os.path.join(STAGE1_DIR, "Hist_MC_ptl3_VBSFR_ge1j_WZ.root"),
-        "ge2j": os.path.join(STAGE1_DIR, "Hist_MC_ptl3_VBSFR_ge2j_WZ.root"),
+        "ge1j": stage1_fr_path(STAGE1_DIR, "MC", "ptl3", "WZ", "ge1j"),
+        "ge2j": stage1_fr_path(STAGE1_DIR, "MC", "ptl3", "WZ", "ge2j"),
     }
     ESTIMATE_FILES = {
         "nominal": ("estimateZXData", "estimateZXZZ"),

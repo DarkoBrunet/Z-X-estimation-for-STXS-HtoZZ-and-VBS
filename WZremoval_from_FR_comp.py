@@ -2,7 +2,7 @@ import os
 
 import ROOT
 
-from analyzeZX import VBS
+from analyzeZX import VBS, stage1_fr_path
 from main_FR_CR import FINAL_HIST_DIR as STAGE1_DIR
 
 
@@ -78,14 +78,7 @@ _write_wz_removed(
 
 for tag in ("eq0j", "eq1j", "ge1j", "ge2j"):
     _write_wz_removed(
-        os.path.join(
-            STAGE1_DIR, "Hist_Data_ptl3_VBSFR_%s_Data.root" % tag
-        ),
-        os.path.join(
-            STAGE1_DIR, "Hist_MC_ptl3_VBSFR_%s_WZ.root" % tag
-        ),
-        os.path.join(
-            STAGE1_DIR,
-            "Hist_Data_ptl3_VBSFR_%s_WZremoved.root" % tag,
-        ),
+        stage1_fr_path(STAGE1_DIR, "Data", "ptl3", "Data", tag),
+        stage1_fr_path(STAGE1_DIR, "MC", "ptl3", "WZ", tag),
+        stage1_fr_path(STAGE1_DIR, "Data", "ptl3", "WZremoved", tag, for_output=True),
     )
