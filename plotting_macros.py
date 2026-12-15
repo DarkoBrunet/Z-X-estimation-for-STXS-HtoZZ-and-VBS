@@ -94,7 +94,7 @@ def CRPlot():
     variableN = "ptl3"
     for p in range(plotSize):
         c1 = ROOT.TCanvas("c1_"+histName[p]+"_process", "myPlots",0,67,600,600)
-        leg = ROOT.TLegend(0.45,0.5,1.05,0.85)
+        leg = ROOT.TLegend(0.36 if p > 4 else 0.45,0.5,0.95,0.85)
         leg.SetBorderSize(0)
         leg.SetLineColor(1)
         leg.SetLineStyle(1)
@@ -367,7 +367,7 @@ def CRMatchPlot(sample=None):
         c1.SetFrameFillStyle(0)
         c1.SetFrameBorderMode(0)
 
-        leg_xl = 0.45
+        leg_xl = 0.36 if p > 4 else 0.45
         leg_xr = 0.95
         leg_yt = 0.85
         leg_yb = (0.43 if p > 4 else 0.47) if sample else (0.48 if p > 4 else 0.52)
