@@ -34,6 +34,7 @@ import re
 import sys
 
 import ROOT
+from analyzeZX import ELECTRON_ETA_BOUNDARY
 from analyzeZX import stage1_fr_path, iter_tree_entries, require_inclusive_jet_mask
 
 
@@ -119,7 +120,7 @@ def _odds(fake):
 def getFR(lep_id, lep_pt, lep_eta, hists):
     abs_id = math.fabs(lep_id)
     abs_eta = math.fabs(lep_eta)
-    if abs_id == 11 and abs_eta < 1.497:
+    if abs_id == 11 and abs_eta < ELECTRON_ETA_BOUNDARY:
         hist = hists["el_EB"]
     elif abs_id == 11:
         hist = hists["el_EE"]

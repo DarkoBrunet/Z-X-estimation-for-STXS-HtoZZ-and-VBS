@@ -8,6 +8,9 @@ import numpy as np
 from MC_composition import PartOrigin, PartOriginFromFlav
 
 
+ELECTRON_ETA_BOUNDARY = 1.479
+
+
 # VBS mode
 # ----------------------------------------------------------------------------
 # When VBS is True, the CR composition fills (2P2F/3P1F/4P m4l histograms) are
@@ -249,12 +252,12 @@ def _flatten_jet_origin_hists(jet_origin_hists):
 
 
 def _fill_fr_hist_set(hists, idL3, etaL3, FillVar, weight, lep_tight, lep_iso):
-    if ((abs(idL3) == 11) and (math.fabs(etaL3) < 1.497)):
+    if ((abs(idL3) == 11) and (math.fabs(etaL3) < ELECTRON_ETA_BOUNDARY)):
         hists["h1D_FRel_EB_d"].Fill(FillVar, weight)
         if lep_tight:
             hists["h1D_FRel_EB"].Fill(FillVar, weight)
 
-    if ((abs(idL3) == 11) and (math.fabs(etaL3) > 1.497)):
+    if ((abs(idL3) == 11) and (math.fabs(etaL3) >= ELECTRON_ETA_BOUNDARY)):
         hists["h1D_FRel_EE_d"].Fill(FillVar, weight)
         if lep_tight:
             hists["h1D_FRel_EE"].Fill(FillVar, weight)
@@ -1529,14 +1532,14 @@ def analyzeZX(
                 TestVar = (math.fabs(massZ1 - 91.188) < 7) and (getMET_pt(event) < 25) 
                 FillVar= pTL3
 
-            if ((abs(idL3) == 11) and (math.fabs(etaL3) < 1.497) and TestVar):
+            if ((abs(idL3) == 11) and (math.fabs(etaL3) < ELECTRON_ETA_BOUNDARY) and TestVar):
                 h1D_FRel_EB_d.Fill(FillVar, weight)
                 PartOriginFromFlav(isData, event, lep_Hindex, FillVar, weight, Hist_prompt[barrel_endcap_region.EB_d], Hist_fakes[barrel_endcap_region.EB_d], Hist_BDfakes[barrel_endcap_region.EB_d], Hist_conv[barrel_endcap_region.EB_d], False)
                 if (lep_tight and TestVar):
                     PartOriginFromFlav(isData, event, lep_Hindex, FillVar, weight, Hist_prompt[barrel_endcap_region.EB_n], Hist_fakes[barrel_endcap_region.EB_n],Hist_BDfakes[barrel_endcap_region.EB_n],Hist_conv[barrel_endcap_region.EB_n], False)
                     h1D_FRel_EB.Fill(FillVar, weight)
 
-            if ((abs(idL3) == 11) and (math.fabs(etaL3) > 1.497) and TestVar):
+            if ((abs(idL3) == 11) and (math.fabs(etaL3) >= ELECTRON_ETA_BOUNDARY) and TestVar):
                 h1D_FRel_EE_d.Fill(FillVar, weight)
                 PartOriginFromFlav(isData, event, lep_Hindex, FillVar, weight, Hist_prompt[barrel_endcap_region.EE_d], Hist_fakes[barrel_endcap_region.EE_d],Hist_BDfakes[barrel_endcap_region.EE_d], Hist_conv[barrel_endcap_region.EE_d], False)
                 
@@ -1574,14 +1577,14 @@ def analyzeZX(
                             lep_tight,
                             lep_iso,
                         )
-                        if abs(idL3) == 11 and math.fabs(etaL3) < 1.497:
+                        if abs(idL3) == 11 and math.fabs(etaL3) < ELECTRON_ETA_BOUNDARY:
                             _fill_origin_hist_set(
                                 jet_origin_hists[tag], isData, event, lep_Hindex,
                                 barrel_endcap_region.EB_d,
                                 barrel_endcap_region.EB_n,
                                 FillVar, weight, lep_tight,
                             )
-                        elif abs(idL3) == 11 and math.fabs(etaL3) > 1.497:
+                        elif abs(idL3) == 11 and math.fabs(etaL3) >= ELECTRON_ETA_BOUNDARY:
                             _fill_origin_hist_set(
                                 jet_origin_hists[tag], isData, event, lep_Hindex,
                                 barrel_endcap_region.EE_d,

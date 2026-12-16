@@ -1,3 +1,4 @@
+from analyzeZX import ELECTRON_ETA_BOUNDARY
 from analyzeZX import read_genEventSumw_from_events_tree, sum_genEventSumw_from_chunk_paths, iter_tree_entries, require_inclusive_jet_mask
 import glob
 import math
@@ -311,10 +312,10 @@ def estimateZXFromChunks(
 
 def getFR(lep_id, lep_pt, lep_eta, h1D_FRel_EB, h1D_FRel_EE, h1D_FRmu_EB, h1D_FRmu_EE):
 
-    if ((math.fabs(lep_id) == 11) and (math.fabs(lep_eta) < 1.497)):
+    if ((math.fabs(lep_id) == 11) and (math.fabs(lep_eta) < ELECTRON_ETA_BOUNDARY)):
         return h1D_FRel_EB.GetBinContent(h1D_FRel_EB.FindBin(lep_pt))
 
-    if ((math.fabs(lep_id) == 11) and (math.fabs(lep_eta) > 1.497)):
+    if ((math.fabs(lep_id) == 11) and (math.fabs(lep_eta) >= ELECTRON_ETA_BOUNDARY)):
         return h1D_FRel_EE.GetBinContent(h1D_FRel_EE.FindBin(lep_pt))
 
     if ((math.fabs(lep_id) == 13) and (math.fabs(lep_eta) < 1.2)):
