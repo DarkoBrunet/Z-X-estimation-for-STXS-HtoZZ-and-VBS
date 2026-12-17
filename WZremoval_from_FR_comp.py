@@ -2,7 +2,7 @@ import os
 
 import ROOT
 
-from analyzeZX import VBS, stage1_fr_path
+from analyzeZX import VBS, stage1_fr_path, divide_fake_rate
 from main_FR_CR import FINAL_HIST_DIR as STAGE1_DIR
 
 
@@ -37,21 +37,22 @@ def _write_wz_removed(data_path, wz_path, out_path, required=False):
 
     n_EB.Add(_clone_required(wz_file, "Data_FRel_EB_n"), -1)
     d_EB.Add(_clone_required(wz_file, "Data_FRel_EB_d"), -1)
-    n_EB.Divide(d_EB)
+    divide_fake_rate(n_EB, d_EB)
 
     n_EE.Add(_clone_required(wz_file, "Data_FRel_EE_n"), -1)
     d_EE.Add(_clone_required(wz_file, "Data_FRel_EE_d"), -1)
-    n_EE.Divide(d_EE)
+    divide_fake_rate(n_EE, d_EE)
 
     n_MB.Add(_clone_required(wz_file, "Data_FRmu_EB_n"), -1)
     d_MB.Add(_clone_required(wz_file, "Data_FRmu_EB_d"), -1)
-    n_MB.Divide(d_MB)
+    divide_fake_rate(n_MB, d_MB)
 
     n_ME.Add(_clone_required(wz_file, "Data_FRmu_EE_n"), -1)
     d_ME.Add(_clone_required(wz_file, "Data_FRmu_EE_d"), -1)
-    n_ME.Divide(d_ME)
+    divide_fake_rate(n_ME, d_ME)
 
     out_file = ROOT.TFile(out_path, "RECREATE")
+    ROOT.TNamed("FR_stat_method", "nested_v1").Write()
     n_EB.SetName("Data_FRel_EB")
     n_EB.Write()
     n_EE.SetName("Data_FRel_EE")

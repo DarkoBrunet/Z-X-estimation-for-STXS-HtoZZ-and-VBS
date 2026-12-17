@@ -818,6 +818,24 @@ def merge_analyzeZX_partials(
     return partial_paths
 
 
+def divide_fake_rate(tight, loose):
+    """Divide in place, including the common tight events in both yields."""
+    # Valid also after subtracting independent WZ MC with the same event
+    # weights for tight and loose. Var(loose - tight) = Var(loose) - Var(tight).
+    entries = tight.GetEntries()
+    if not tight.GetSumw2N():
+        tight.Sumw2()
+    for b in range(tight.GetNbinsX() + 2):
+        den = loose.GetBinContent(b)
+        f = tight.GetBinContent(b) / den if den else 0.0
+        passed = tight.GetBinError(b) ** 2
+        failed = max(0.0, loose.GetBinError(b) ** 2 - passed)
+        variance = (1.0 - f) ** 2 * passed + f ** 2 * failed
+        tight.SetBinContent(b, f)
+        tight.SetBinError(b, math.sqrt(variance) / abs(den) if den else 0.0)
+    tight.SetEntries(entries)
+
+
 def _write_fr_histograms_to_file(out_path, fr_hists):
     out_file = ROOT.TFile(out_path, "RECREATE")
 
@@ -827,10 +845,10 @@ def _write_fr_histograms_to_file(out_path, fr_hists):
         "Data_FRmu_EB": fr_hists["h1D_FRmu_EB"].Clone(),
         "Data_FRmu_EE": fr_hists["h1D_FRmu_EE"].Clone(),
     }
-    ratios["Data_FRel_EB"].Divide(fr_hists["h1D_FRel_EB_d"])
-    ratios["Data_FRel_EE"].Divide(fr_hists["h1D_FRel_EE_d"])
-    ratios["Data_FRmu_EB"].Divide(fr_hists["h1D_FRmu_EB_d"])
-    ratios["Data_FRmu_EE"].Divide(fr_hists["h1D_FRmu_EE_d"])
+    divide_fake_rate(ratios["Data_FRel_EB"], fr_hists["h1D_FRel_EB_d"])
+    divide_fake_rate(ratios["Data_FRel_EE"], fr_hists["h1D_FRel_EE_d"])
+    divide_fake_rate(ratios["Data_FRmu_EB"], fr_hists["h1D_FRmu_EB_d"])
+    divide_fake_rate(ratios["Data_FRmu_EE"], fr_hists["h1D_FRmu_EE_d"])
 
     for key, out_name in (
         ("h1D_FRel_EB", "Data_FRel_EB_n"),
@@ -895,10 +913,10 @@ def _write_analyzeZX_histograms(hists, Nickname, varName, isData, out_dir="."):
     h1D_FRel_EB_n = h1D_FRel_EB.Clone()
     h1D_FRmu_EB_n = h1D_FRmu_EB.Clone()
 
-    h1D_FRel_EB_n.Divide(h1D_FRel_EB_d)
-    h1D_FRel_EE_n.Divide(h1D_FRel_EE_d)
-    h1D_FRmu_EB_n.Divide(h1D_FRmu_EB_d)
-    h1D_FRmu_EE_n.Divide(h1D_FRmu_EE_d)
+    divide_fake_rate(h1D_FRel_EB_n, h1D_FRel_EB_d)
+    divide_fake_rate(h1D_FRel_EE_n, h1D_FRel_EE_d)
+    divide_fake_rate(h1D_FRmu_EB_n, h1D_FRmu_EB_d)
+    divide_fake_rate(h1D_FRmu_EE_n, h1D_FRmu_EE_d)
 
     h1D_FRel_EB_n.GetYaxis().SetRangeUser(0.01,0.35)
     h1D_FRel_EE_n.GetYaxis().SetRangeUser(0.01,0.35)

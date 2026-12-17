@@ -39,6 +39,7 @@ import sys
 
 import ROOT
 from analyzeZX import stage1_fr_path
+from estimateZX import build_sr_histograms
 
 
 _EOS = "/eos/user/b/brunetd"
@@ -572,15 +573,6 @@ def _format_yield(value, error):
     return "%.4f +/- %.4f" % (value, error)
 
 
-def _hist_error(hist):
-    return math.sqrt(
-        sum(
-            hist.GetBinError(ibin) ** 2
-            for ibin in range(1, hist.GetNbinsX() + 1)
-        )
-    )
-
-
 def _write_perpt_bands(fr_tag, out_dir, public_dir, channel_data=None, tot_data=None):
     """Same m4l envelope plots as inclusive F, with event-by-event per-pT F."""
     if not os.path.isfile(PERPT_MC_FILE):
@@ -833,6 +825,7 @@ def run_tag(fr_tag):
     h3_mc_by_ch = {}
     csv_rows = ["channel,variant,n_mc_z1l,n_mc_cr,delta"]
     try:
+        data2, data3, data_totals, data_errors = build_sr_histograms(data_file, zz_file)
         for channel, flavour in CHANNELS:
             h2_mc_by_ch[channel] = _sum_mc_cr(
                 MC_2P2F_SAMPLES,
@@ -844,28 +837,9 @@ def run_tag(fr_tag):
                 "h1D_m4l_3P1F_" + channel,
                 "mc_unw_3P1F_" + channel,
             )
-            h2 = _clone(
-                data_file,
-                "h1D_m4l_SR_2P2F_" + channel,
-                "nom_2P2F_" + channel,
-            )
-            h3 = _clone(
-                data_file,
-                "h1D_m4l_SR_3P1F_" + channel,
-                "nom_3P1F_" + channel,
-            )
-            h3.Add(
-                _clone(
-                    zz_file,
-                    "h1D_m4l_SR_3P1F_" + channel,
-                    "zz_3P1F_" + channel,
-                ),
-                -1,
-            )
-            data_choice, n_data_2, n_data_diff = _nominal_choice(h2, h3)
-            nom, _, _ = _combine_channel(
-                h2, h3, 1.0, 1.0, data_choice, "tot_" + channel
-            )
+            suffix = "_" + channel
+            h2, h3, nom = data2[suffix], data3[suffix], data_totals[suffix]
+            _, n_data_2, n_data_diff = _nominal_choice(h2, h3)
             channel_data.append(nom)
             stored.update(
                 {
@@ -879,11 +853,14 @@ def run_tag(fr_tag):
                 "SR_tot=%.4f"
                 % (channel, n_data_2, n_data_diff, _integral(nom))
             )
-        tot_data = _add_channels(channel_data, "h1D_m4l_SR_tot")
+        tot_data = data_totals[""]
+        for suffix, (cr, fr, stat) in data_errors.items():
+            lines.append("data SR_tot%s stat=%.4f (CR incl. ZZ: %.4f, FR: %s)" %
+                         (suffix, stat, cr, "%.4f" % fr if fr is not None else "unavailable"))
         stored["h1D_m4l_SR_tot"] = tot_data
         lines.append(
             "nominal data SR_tot = %s (no composition scale)"
-            % _format_yield(_integral(tot_data), _hist_error(tot_data))
+            % _format_yield(_integral(tot_data), data_errors[""][2])
         )
         lines.append("")
 

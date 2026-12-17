@@ -3,6 +3,8 @@ import ROOT
 import math
 import os
 from ROOT import TColor
+from estimateZX import build_sr_histograms
+from analyzeZX import divide_fake_rate
 from analyzeZX import stage1_fr_path, setCavasAndStyles, m4l_plot_config, VBS, MZ1_JET_CATEGORIES, PTL3_JET_CATEGORIES
 _EOS_USER = "/eos/user/b/brunetd"
 HTOZZ_EOS_DIR = os.path.join(_EOS_USER, "ZplusXpython_HtoZZ2024")
@@ -723,89 +725,23 @@ def _fr_sr_estimate_available(fr_tag, var_name="ptl3"):
     return True
 
 
+def _read_sr_histograms(estimate_basename, zz_basename):
+    data = ROOT.TFile.Open(_resolve_estimate_file(estimate_basename), "READ")
+    zz = ROOT.TFile.Open(_resolve_estimate_file(zz_basename), "READ")
+    try:
+        return build_sr_histograms(data, zz)
+    finally:
+        data.Close()
+        zz.Close()
+
+
 def _build_sr_tot_histograms(estimate_basename="estimateZXData", zz_basename="estimateZXZZ"):
-    """SR_tot = SR_3P1F - SR_2P2F (bin-by-bin), same logic as estimate_final_numbers_macro.py."""
-    estimate_path = _resolve_estimate_file(estimate_basename)
-    zz_path = _resolve_estimate_file(zz_basename)
-
-    f_est = ROOT.TFile.Open(estimate_path, "READ")
-    f_zz = ROOT.TFile.Open(zz_path, "READ")
-
-    flavor_suffixes = ["_4e", "_4mu", "_2e2mu", "_2mu2e"]
-    sr_3p1f = {}
-    sr_2p2f = {}
-    sr_tot = {}
-
-    for suffix in [""] + flavor_suffixes:
-        h3 = f_est.Get("h1D_m4l_SR_3P1F" + suffix)
-        h2 = f_est.Get("h1D_m4l_SR_2P2F" + suffix)
-        if h3 is None or h2 is None:
-            raise RuntimeError("Missing SR histograms for suffix '%s'" % suffix)
-        sr_3p1f[suffix] = h3.Clone("sr3p1f" + suffix)
-        sr_3p1f[suffix].SetDirectory(0)
-        sr_2p2f[suffix] = h2.Clone("sr2p2f" + suffix)
-        sr_2p2f[suffix].SetDirectory(0)
-        sr_tot[suffix] = sr_2p2f[suffix].Clone("sr_tot" + suffix)
-        sr_tot[suffix].SetDirectory(0)
-
-        hzz = f_zz.Get("h1D_m4l_SR_3P1F" + suffix)
-        if hzz is not None:
-            sr_3p1f[suffix].Add(hzz, -1)
-
-    var_nBins = sr_2p2f[""].GetNbinsX()
-    for suffix in flavor_suffixes:
-        h3 = sr_3p1f[suffix]
-        h2 = sr_2p2f[suffix]
-        htot = sr_tot[suffix]
-        for c in range(1, var_nBins + 1):
-            if h3.GetBinContent(c) <= 2 * h2.GetBinContent(c):
-                htot.SetBinContent(c, h2.GetBinContent(c))
-                htot.SetBinError(c, h2.GetBinError(c))
-            else:
-                htot.SetBinContent(c, h3.GetBinContent(c) - h2.GetBinContent(c))
-                htot.SetBinError(
-                    c,
-                    math.sqrt(h2.GetBinError(c) ** 2 + h3.GetBinError(c) ** 2),
-                )
-
-    sr_tot[""].Reset()
-    for suffix in flavor_suffixes:
-        sr_tot[""].Add(sr_tot[suffix])
-
-    f_est.Close()
-    f_zz.Close()
-    return sr_tot
+    return _read_sr_histograms(estimate_basename, zz_basename)[2]
 
 
 def _build_sr_input_histograms(estimate_basename="estimateZXData", zz_basename="estimateZXZZ"):
-    """Return weighted SR 3P1F and 2P2F inputs used to build the final Z+X estimate."""
-    estimate_path = _resolve_estimate_file(estimate_basename)
-    zz_path = _resolve_estimate_file(zz_basename)
-
-    f_est = ROOT.TFile.Open(estimate_path, "READ")
-    f_zz = ROOT.TFile.Open(zz_path, "READ")
-
-    flavor_suffixes = ["", "_4e", "_4mu", "_2e2mu", "_2mu2e"]
-    sr_3p1f = {}
-    sr_2p2f = {}
-
-    for suffix in flavor_suffixes:
-        h3 = f_est.Get("h1D_m4l_SR_3P1F" + suffix)
-        h2 = f_est.Get("h1D_m4l_SR_2P2F" + suffix)
-        if h3 is None or h2 is None:
-            raise RuntimeError("Missing SR input histograms for suffix '%s'" % suffix)
-        sr_3p1f[suffix] = h3.Clone("sr3p1f_input" + suffix)
-        sr_3p1f[suffix].SetDirectory(0)
-        sr_2p2f[suffix] = h2.Clone("sr2p2f_input" + suffix)
-        sr_2p2f[suffix].SetDirectory(0)
-
-        hzz = f_zz.Get("h1D_m4l_SR_3P1F" + suffix)
-        if hzz is not None:
-            sr_3p1f[suffix].Add(hzz, -1)
-
-    f_est.Close()
-    f_zz.Close()
-    return sr_3p1f, sr_2p2f
+    h2, h3, _, _ = _read_sr_histograms(estimate_basename, zz_basename)
+    return h3, h2
 
 
 def SRInputPlot():
@@ -2140,14 +2076,22 @@ def _plot_fr_vs_ptl3_variant(data_path, wz_path, out_suffix, tag):
     ]
 
     for lep_label, h_eb_name, h_ee_name, y_max, out_base in panel_cfg:
-        h_eb_data = data_file.Get(h_eb_name)
-        h_ee_data = data_file.Get(h_ee_name)
+        # Recompute the unsubtracted errors from the original counts even
+        # for Stage 1 archives written before the covariance correction.
+        h_eb_data = data_file.Get(h_eb_name + "_n")
+        h_ee_data = data_file.Get(h_ee_name + "_n")
         h_eb_wzr = wz_removed_file.Get(h_eb_name)
         h_ee_wzr = wz_removed_file.Get(h_ee_name)
 
         if not (h_eb_data and h_ee_data and h_eb_wzr and h_ee_wzr):
             print("Missing FR histogram(s):", h_eb_name, h_ee_name)
             continue
+
+        for hist, name in ((h_eb_data, h_eb_name), (h_ee_data, h_ee_name)):
+            loose = data_file.Get(name + "_d")
+            if not loose:
+                raise RuntimeError("Missing %s_d in %s" % (name, data_path))
+            divide_fake_rate(hist, loose)
 
         # Detach from file so they survive after Close().
         for h in (h_eb_data, h_ee_data, h_eb_wzr, h_ee_wzr):
