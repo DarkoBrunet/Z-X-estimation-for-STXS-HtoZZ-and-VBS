@@ -136,7 +136,8 @@ use_chunks = True
 # separate entry ranges from each file, without splitting the file on disk.
 USE_MERGED_ENTRY_RANGES = True
 MERGED_ENTRIES_PER_JOB = 100000
-MERGED_INPUT_DIR = "/eos/cms/store/group/phys_higgs/cmshzz4l/cjlst/HIG-26-STXS/261127_std"
+# Both VBS and HtoZZ use the 2024 MuMVA production in both stages.
+MERGED_INPUT_DIR = "/eos/cms/store/group/phys_higgs/cmshzz4l/cjlst/HIG-26-STXS/261127_MuMVA"
 
 
 # EOS archives: H->ZZ uses stage1/; VBS overwrites ZpXVBS2024_results/ROOT_FILES/.
@@ -246,7 +247,7 @@ chunkList = [
 
 def _samples_for_var(var_name):
     """HZZ/ggZZ are needed only for the H->ZZ 4P histograms, filled with ptl3."""
-    if var_name == "ptl3":
+    if var_name == "ptl3" and not _VBS_MODE:
         return chunkList
     return [
         sample
@@ -334,7 +335,8 @@ def merged_entry_batches(samples, var_name):
                     f.Close()
                 for start in range(0, entries, MERGED_ENTRIES_PER_JOB):
                     stop = min(start + MERGED_ENTRIES_PER_JOB, entries)
-                    suffix = "merged_%06d_%d_%d" % (len(batches), start, stop)
+                    # Keep partials distinct from the earlier standard-ID production.
+                    suffix = "MuMVA_merged_%06d_%d_%d" % (len(batches), start, stop)
                     batches.append({"batch_index": len(batches), "nickname": nickname,
                                     "varName": var_name, "suffix": suffix, "chunks": [path],
                                     "entry_range": [start, stop], "file_genEventSumw": sumw})
