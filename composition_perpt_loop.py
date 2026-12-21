@@ -174,8 +174,9 @@ def _pass_vbs_selection(event, zllIdx, lep_etas, lep_phis, m4l):
     return _pass_vbs_jets(event, lep_etas, lep_phis)
 
 
-def _failed_tight(tight, pdg, iso):
-    return not (tight and ((abs(pdg) == 11) or (abs(pdg) == 13 and iso < 0.35)))
+def _failed_tight(tight, pdg):
+    # Keep LowPtMVA-passing muons with nearby activity out of the failing sample.
+    return not (tight and abs(pdg) in (11, 13))
 
 
 def _channel(idL):
@@ -337,8 +338,6 @@ def _fill_file(fpath, nickname, genEventSumw, fr_hists, hists, entry_range=None)
         "Lepton_phi",
         "nLepton",
         "nElectron",
-        "Electron_pfRelIso03FsrCorr",
-        "Muon_pfRelIso03FsrCorr",
         "overallEventWeight",
         "nJet",
         "Jet_pt",
@@ -365,7 +364,6 @@ def _fill_file(fpath, nickname, genEventSumw, fr_hists, hists, entry_range=None)
                 event.ZLLCand_Z2l2Idx[zllIdx],
             ]
             tight = []
-            iso = []
             idL = []
             pTL = []
             etaL = []
@@ -373,10 +371,6 @@ def _fill_file(fpath, nickname, genEventSumw, fr_hists, hists, entry_range=None)
             for k in range(4):
                 idx = lep_Hindex[k]
                 tight.append(event.Lepton_ZZFullSel[idx])
-                if idx < event.nElectron:
-                    iso.append(event.Electron_pfRelIso03FsrCorr[idx])
-                else:
-                    iso.append(event.Muon_pfRelIso03FsrCorr[idx - event.nElectron])
                 idL.append(event.Lepton_pdgId[idx])
                 pTL.append(event.Lepton_pt[idx])
                 etaL.append(event.Lepton_eta[idx])
@@ -384,8 +378,8 @@ def _fill_file(fpath, nickname, genEventSumw, fr_hists, hists, entry_range=None)
             m4l = event.ZLLCand_mass[zllIdx]
             if VBS and not _pass_vbs_selection(event, zllIdx, etaL, phiL, m4l):
                 continue
-            fail3 = _failed_tight(tight[2], idL[2], iso[2])
-            fail4 = _failed_tight(tight[3], idL[3], iso[3])
+            fail3 = _failed_tight(tight[2], idL[2])
+            fail4 = _failed_tight(tight[3], idL[3])
             nfail = int(fail3) + int(fail4)
             channel = _channel(idL)
             if channel is None or nfail not in (1, 2):

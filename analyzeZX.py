@@ -165,12 +165,8 @@ def _n_failed_leptons(event, lep_Hindex):
     n_failed = 0
     for k in range(4):
         lep_tight = event.Lepton_ZZFullSel[lep_Hindex[k]]
-        lep_iso = getLeptonIso(event, lep_Hindex[k])
         idL = event.Lepton_pdgId[lep_Hindex[k]]
-        if not (
-            lep_tight
-            and ((abs(idL) == 11) or (abs(idL) == 13 and lep_iso < 0.35))
-        ):
+        if not (lep_tight and abs(idL) in (11, 13)):
             n_failed += 1
     return n_failed
 
@@ -251,7 +247,7 @@ def _flatten_jet_origin_hists(jet_origin_hists):
     return flat
 
 
-def _fill_fr_hist_set(hists, idL3, etaL3, FillVar, weight, lep_tight, lep_iso):
+def _fill_fr_hist_set(hists, idL3, etaL3, FillVar, weight, lep_tight):
     if ((abs(idL3) == 11) and (math.fabs(etaL3) < ELECTRON_ETA_BOUNDARY)):
         hists["h1D_FRel_EB_d"].Fill(FillVar, weight)
         if lep_tight:
@@ -264,12 +260,12 @@ def _fill_fr_hist_set(hists, idL3, etaL3, FillVar, weight, lep_tight, lep_iso):
 
     if ((abs(idL3) == 13) and (math.fabs(etaL3) < 1.2)):
         hists["h1D_FRmu_EB_d"].Fill(FillVar, weight)
-        if lep_tight and (lep_iso < 0.35):
+        if lep_tight:
             hists["h1D_FRmu_EB"].Fill(FillVar, weight)
 
     if ((abs(idL3) == 13) and (math.fabs(etaL3) > 1.2)):
         hists["h1D_FRmu_EE_d"].Fill(FillVar, weight)
-        if lep_tight and (lep_iso < 0.35):
+        if lep_tight:
             hists["h1D_FRmu_EE"].Fill(FillVar, weight)
 
 
@@ -511,13 +507,6 @@ def setNEvents(processFileName):
     if (processFileName=="ZZ"):
         lNEvents = 97457264.0
     return lNEvents
-
-
-def getLeptonIso(event, idx):
-    """Return FSR-corrected relIso for merged Lepton index."""
-    if idx < event.nElectron:
-        return event.Electron_pfRelIso03FsrCorr[idx]
-    return event.Muon_pfRelIso03FsrCorr[idx - event.nElectron]
 
 
 def read_genEventSumw_from_events_tree(events_tree):
@@ -1151,7 +1140,6 @@ def require_inclusive_jet_mask(tree):
 _LEPTON_BRANCHES = (
     "nLepton", "nElectron", "nMuon", "Lepton_ZZFullSel", "Lepton_pdgId",
     "Lepton_pt", "Lepton_eta", "Lepton_phi", "Lepton_mass",
-    "Electron_pfRelIso03FsrCorr", "Muon_pfRelIso03FsrCorr",
 )
 _CR_BRANCHES = (
     "ZLLbest2P2FIdx", "ZLLbest3P1FIdx", "nZLLCand", "ZLLCand_mass",
@@ -1511,8 +1499,10 @@ def analyzeZX(
                 event.ZLCand_lepIdx,
             ]
 
+            # ZZFullSel includes isolation for standard ID. LowPtMVA has no separate
+            # isolation cut. Requiring relIso < 0.35 here would reject MuMVA-passing
+            # probes with nearby activity and bias the fake rate below the SR target.
             lep_tight = event.Lepton_ZZFullSel[lep_Hindex[2]]
-            lep_iso = getLeptonIso(event, lep_Hindex[2])
             idL3 = event.Lepton_pdgId[lep_Hindex[2]]
             lep = ROOT.TLorentzVector()
             lep.SetPtEtaPhiM(event.Lepton_pt[lep_Hindex[2]],event.Lepton_eta[lep_Hindex[2]],event.Lepton_phi[lep_Hindex[2]],event.Lepton_mass[lep_Hindex[2]])
@@ -1569,7 +1559,7 @@ def analyzeZX(
                 h1D_FRmu_EB_d.Fill(FillVar, weight)
                 PartOriginFromFlav(isData, event, lep_Hindex, FillVar, weight, Hist_prompt[barrel_endcap_region.MB_d], Hist_fakes[barrel_endcap_region.MB_d], Hist_BDfakes[barrel_endcap_region.MB_d], Hist_conv[barrel_endcap_region.MB_d], False)
                 
-                if (lep_tight and (lep_iso < 0.35) and TestVar):
+                if (lep_tight and TestVar):
                     PartOriginFromFlav(isData, event, lep_Hindex, FillVar, weight, Hist_prompt[barrel_endcap_region.MB_n], Hist_fakes[barrel_endcap_region.MB_n],Hist_BDfakes[barrel_endcap_region.MB_n], Hist_conv[barrel_endcap_region.MB_n], False)
                     h1D_FRmu_EB.Fill(FillVar, weight)
 
@@ -1577,7 +1567,7 @@ def analyzeZX(
                 h1D_FRmu_EE_d.Fill(FillVar, weight)
                 PartOriginFromFlav(isData, event, lep_Hindex, FillVar, weight, Hist_prompt[barrel_endcap_region.ME_d], Hist_fakes[barrel_endcap_region.ME_d],Hist_BDfakes[barrel_endcap_region.ME_d], Hist_conv[barrel_endcap_region.ME_d], False)
                 
-                if (lep_tight and (lep_iso<0.35) and TestVar):
+                if (lep_tight and TestVar):
                     PartOriginFromFlav(isData, event, lep_Hindex, FillVar, weight, Hist_prompt[barrel_endcap_region.ME_n], Hist_fakes[barrel_endcap_region.ME_n],Hist_BDfakes[barrel_endcap_region.ME_n], Hist_conv[barrel_endcap_region.ME_n], False)
                     h1D_FRmu_EE.Fill(FillVar, weight)
   
@@ -1593,7 +1583,6 @@ def analyzeZX(
                             FillVar,
                             weight,
                             lep_tight,
-                            lep_iso,
                         )
                         if abs(idL3) == 11 and math.fabs(etaL3) < ELECTRON_ETA_BOUNDARY:
                             _fill_origin_hist_set(
@@ -1615,7 +1604,7 @@ def analyzeZX(
                                 barrel_endcap_region.MB_d,
                                 barrel_endcap_region.MB_n,
                                 FillVar, weight,
-                                lep_tight and lep_iso < 0.35,
+                                lep_tight,
                             )
                         elif abs(idL3) == 13 and math.fabs(etaL3) > 1.2:
                             _fill_origin_hist_set(
@@ -1623,7 +1612,7 @@ def analyzeZX(
                                 barrel_endcap_region.ME_d,
                                 barrel_endcap_region.ME_n,
                                 FillVar, weight,
-                                lep_tight and lep_iso < 0.35,
+                                lep_tight,
                             )
   
 
@@ -1643,11 +1632,9 @@ def analyzeZX(
                 ]
 
                 lep_tight = []
-                lep_iso = []
                 idL = []
                 for k in range(4):
                     lep_tight.append(event.Lepton_ZZFullSel[lep_Hindex[k]])
-                    lep_iso.append(getLeptonIso(event, lep_Hindex[k]))
                     idL.append(event.Lepton_pdgId[lep_Hindex[k]])
 
                 lep_3 = ROOT.TLorentzVector()
@@ -1659,8 +1646,8 @@ def analyzeZX(
                 lep_1.SetPtEtaPhiM(event.Lepton_pt[lep_Hindex[0]], event.Lepton_eta[lep_Hindex[0]], event.Lepton_phi[lep_Hindex[0]], event.Lepton_mass[lep_Hindex[0]])
                 lep_2.SetPtEtaPhiM(event.Lepton_pt[lep_Hindex[1]], event.Lepton_eta[lep_Hindex[1]], event.Lepton_phi[lep_Hindex[1]], event.Lepton_mass[lep_Hindex[1]])
 
-                nFailedLeptons3 = not(lep_tight[2] and ((abs(idL[2])==11) or (abs(idL[2])==13 and lep_iso[2]<0.35)))
-                nFailedLeptons4 = not(lep_tight[3] and ((abs(idL[3])==11) or (abs(idL[3])==13 and lep_iso[3]<0.35)))
+                nFailedLeptons3 = not (lep_tight[2] and abs(idL[2]) in (11, 13))
+                nFailedLeptons4 = not (lep_tight[3] and abs(idL[3]) in (11, 13))
                 # Do not assume that lepton 3 is the fake candidate: Z2 is
                 # charge-ordered. Select the actual failing lepton(s) instead.
                 failed_z2_positions = [

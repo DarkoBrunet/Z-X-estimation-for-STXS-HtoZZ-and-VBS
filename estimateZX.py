@@ -612,7 +612,6 @@ def estimateZX_for_tags(tree, Nickname, rates_by_tag, mc_genEventSumw, varName, 
                 ]
 
                 lep_tight = []
-                lep_iso = []
                 idL = []
                 pTL = []
                 etaL = []
@@ -620,10 +619,6 @@ def estimateZX_for_tags(tree, Nickname, rates_by_tag, mc_genEventSumw, varName, 
                 lep_p4 = []
                 for k in range(4):
                     lep_tight.append(event.Lepton_ZZFullSel[lep_Hindex[k]])
-                    if lep_Hindex[k] < event.nElectron:
-                        lep_iso.append(event.Electron_pfRelIso03FsrCorr[lep_Hindex[k]])
-                    else:
-                        lep_iso.append(event.Muon_pfRelIso03FsrCorr[lep_Hindex[k] - event.nElectron])
                     idL.append(event.Lepton_pdgId[lep_Hindex[k]])
                     lep = ROOT.TLorentzVector()
                     lep.SetPtEtaPhiM(
@@ -644,8 +639,10 @@ def estimateZX_for_tags(tree, Nickname, rates_by_tag, mc_genEventSumw, varName, 
                 if VBS and not _pass_vbs_selection(event, zllIdx, etaL, phiL, m4l):
                     continue
 
-                nFailedLeptons3 = not(lep_tight[2] and ((abs(idL[2])==11) or (abs(idL[2])==13 and lep_iso[2]<0.35)))
-                nFailedLeptons4 = not(lep_tight[3] and ((abs(idL[3])==11) or (abs(idL[3])==13 and lep_iso[3]<0.35)))
+                # An extra isolation veto would assign fake factors to some muons
+                # that already pass the LowPtMVA signal selection (ZZFullSel).
+                nFailedLeptons3 = not (lep_tight[2] and abs(idL[2]) in (11, 13))
+                nFailedLeptons4 = not (lep_tight[3] and abs(idL[3]) in (11, 13))
                 nFailedLeptonsZ2 = nFailedLeptons3 + nFailedLeptons4
                 
                 if nFailedLeptonsZ2 == 0:
