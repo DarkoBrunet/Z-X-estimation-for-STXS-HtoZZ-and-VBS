@@ -1,3 +1,7 @@
+import analyzeZX as campaign
+if __name__ == "__main__":
+    campaign.run_selected_years()
+
 #import stage
 import argparse
 import json
@@ -136,16 +140,15 @@ use_chunks = True
 # separate entry ranges from each file, without splitting the file on disk.
 USE_MERGED_ENTRY_RANGES = True
 MERGED_ENTRIES_PER_JOB = 100000
-# Both VBS and HtoZZ use the 2024 MuMVA production in both stages.
-MERGED_INPUT_DIR = "/eos/cms/store/group/phys_higgs/cmshzz4l/cjlst/HIG-26-STXS/261127_MuMVA"
+MERGED_INPUT_DIR = campaign.INPUT_DIR
+if campaign.YEAR == 2023 and not USE_MERGED_ENTRY_RANGES:
+    raise RuntimeError("2023 requires merged MuMVA inputs")
 
 
-# EOS archives: H->ZZ uses stage1/; VBS overwrites ZpXVBS2024_results/ROOT_FILES/.
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 
-_EOS_USER = "/eos/user/b/brunetd"
-HTOZZ_EOS_DIR = os.path.join(_EOS_USER, "ZplusXpython_HtoZZ2024")
-VBS_EOS_DIR = os.path.join(_EOS_USER, "ZpXVBS2024_results")
+HTOZZ_EOS_DIR = campaign.HTOZZ_DIR
+VBS_EOS_DIR = campaign.VBS_DIR
 ANALYSIS_EOS_DIR = VBS_EOS_DIR if _VBS_MODE else HTOZZ_EOS_DIR
 # Smaller batches = more Condor jobs and shorter wall time. Override with
 # --chunks-per-job (1 is the maximum split).
@@ -172,7 +175,7 @@ else:
 # out/err/log files directly on /eos, so those stay on AFS. Only the
 # histogram outputs written by the python job itself (via xrootd/TFile
 # root://eosuser.cern.ch// URLs) live on EOS.
-CONDOR_DIR = os.path.join(SCRIPT_DIR, "condor_htozz", "stage1")
+CONDOR_DIR = os.path.join(SCRIPT_DIR, campaign.condor_dir(_VBS_MODE), "stage1")
 
 
 # CJLST NanoAOD-based file list (2022, pre+post EE combined MC)
@@ -299,17 +302,7 @@ def compute_campaign_genEventSumw_by_nickname(samples=None):
 
 def merged_entry_batches(samples, var_name):
     """Plan half-open ranges; normalize each merged physical sample separately."""
-    patterns = {
-        "Data": ["Data2024/*/ZZ4lAnalysis.root"],
-        # DY→ττ is absent from Nicola's current production. Restore it when
-        # available and re-evaluate its contribution to the prediction.
-        "DY50": ["2024/DYJetsTo2E/ZZ4lAnalysis.root", "2024/DYJetsTo2Mu/ZZ4lAnalysis.root"],
-        "TT": ["2024/TTto2L2Nu/ZZ4lAnalysis.root"],
-        "WZ": ["2024/WZto3LNu/ZZ4lAnalysis.root"],
-        "ZZ": ["2024/ZZTo4l/ZZ4lAnalysis.root"],
-        "HZZ": ["2024/*H125/ZZ4lAnalysis.root"],
-        "ggZZ": ["2024/ggTo*_Contin_MCFM701/ZZ4lAnalysis.root"],
-    }
+    patterns = campaign.merged_patterns()
     if MERGED_ENTRIES_PER_JOB < 1:
         raise ValueError("MERGED_ENTRIES_PER_JOB must be positive")
     batches = []
@@ -385,6 +378,9 @@ def write_stage1_manifest(var_name):
         batches = build_stage1_batches(var_name)
         campaign_genEventSumw = compute_campaign_genEventSumw_by_nickname(_samples_for_var(var_name))
     manifest = {
+        "year": campaign.YEAR,
+        "vbs": _VBS_MODE,
+        "lumi_pb": campaign.LUMI_PB,
         "varName": var_name,
         "chunks_per_job": chunks_per_job(),
         "partial_hist_dir": PARTIAL_HIST_DIR,
@@ -402,7 +398,7 @@ def write_stage1_manifest(var_name):
 def load_stage1_manifest(var_name):
     path = _manifest_path(var_name)
     with open(path) as handle:
-        return json.load(handle)
+        return campaign.check_manifest(json.load(handle), _VBS_MODE)
 
 
 def run_condor_batch(batch_index, var_name):
@@ -531,6 +527,7 @@ error           = /dev/null
 log             = %(condor_dir)s/stage1_batches_%(var)s.$(ClusterId).log
 should_transfer_files = NO
 getenv          = True
+environment     = "ZX_JOB_YEAR=%(year)s ZX_JOB_MODE=%(mode)s"
 request_cpus    = 2
 request_memory  = 6000
 request_disk    = 4000000
@@ -541,6 +538,8 @@ queue batch_index from %(batch_list)s
             % {
                 "var": var_name,
                 "executable": os.path.join(SCRIPT_DIR, "run_stage1_batch.sh"),
+                "year": campaign.YEAR,
+                "mode": "VBS" if _VBS_MODE else "HtoZZ",
                 "condor_dir": condor_dir,
                 "batch_list": batch_list_path,
             }
@@ -632,6 +631,8 @@ if __name__ == "__main__":
         for active_var in active_vars:
             print("\n=== Merge stage-1 partials: %s ===" % active_var)
             merge_stage1_partials(active_var)
+    elif campaign.YEAR == 2023:
+        raise RuntimeError("Use merged Condor batches for 2023, legacy inputs are for other years")
     elif use_chunks:
         for active_var in active_vars:
             run_sequential_chunks(active_var)

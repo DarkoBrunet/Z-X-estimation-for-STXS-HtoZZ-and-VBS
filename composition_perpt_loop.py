@@ -25,6 +25,10 @@ Run:
 
 from __future__ import print_function
 
+import analyzeZX as campaign
+if __name__ == "__main__":
+    campaign.run_selected_years()
+
 import argparse
 import csv
 import json
@@ -38,10 +42,10 @@ from analyzeZX import ELECTRON_ETA_BOUNDARY
 from analyzeZX import stage1_fr_path, iter_tree_entries, require_inclusive_jet_mask
 
 
-_EOS = "/eos/user/b/brunetd"
 VBS = False
-VBS_DIR = os.path.join(_EOS, "ZpXVBS2024_results")
-HTOZZ_DIR = os.path.join(_EOS, "ZplusXpython_HtoZZ2024")
+CONDOR_BASE = campaign.condor_dir(VBS)
+VBS_DIR = campaign.VBS_DIR
+HTOZZ_DIR = campaign.HTOZZ_DIR
 if VBS:
     STAGE1_DIR = os.path.join(VBS_DIR, "ROOT_FILES")
     TRANSFER_BASE = os.path.join(VBS_DIR, "FR_uncertainty_plots")
@@ -99,7 +103,6 @@ REGION_TO_GETFR = {
     "MB": "mu_EB",
     "ME": "mu_EE",
 }
-LUMI_INT = 109820.0
 VBS_MZ_LOW = 60.0
 VBS_MZ_HIGH = 120.0
 VBS_M4L_MIN = 180.0
@@ -309,6 +312,7 @@ def _sumw_for_chunk(sumw_map, nickname, chunk_path):
 
 
 def _fill_file(fpath, nickname, genEventSumw, fr_hists, hists, entry_range=None):
+    LUMI_INT = campaign.mc_lumi(fpath)
     tfile = ROOT.TFile.Open(fpath, "READ")
     if not tfile or tfile.IsZombie():
         print("WARNING: cannot open %s" % fpath)
@@ -408,7 +412,7 @@ def _fill_file(fpath, nickname, genEventSumw, fr_hists, hists, entry_range=None)
 
 def _load_jobs(max_batches=0, nicknames=None):
     with open(MANIFEST_PATH, "r") as handle:
-        manifest = json.load(handle)
+        manifest = campaign.check_manifest(json.load(handle), VBS)
     sumw_map = manifest["campaign_genEventSumw"]
     jobs = []
     for batch in manifest["batches"]:
@@ -566,7 +570,7 @@ def run_fill(workers, max_batches=0, nicknames=None, worker_id=None, merge_only=
 def write_condor_submit(n_workers=16):
     condor_dir = os.path.join(
         os.path.dirname(os.path.abspath(__file__)),
-        "condor_htozz",
+        CONDOR_BASE,
         CONDOR_SUBDIR,
     )
     os.makedirs(condor_dir, exist_ok=True)
@@ -599,6 +603,7 @@ error           = /dev/null
 log             = %(condor_dir)s/composition_perpt.$(ClusterId).log
 should_transfer_files = NO
 getenv          = True
+environment     = "ZX_JOB_YEAR=%(year)s ZX_JOB_MODE=%(mode)s"
 request_cpus    = 1
 request_memory  = 6000
 request_disk    = 2000000
@@ -607,6 +612,8 @@ queue worker_id from %(batch_list)s
 """
             % {
                 "wrapper": wrapper,
+                "year": campaign.YEAR,
+                "mode": "VBS" if VBS else "HtoZZ",
                 "condor_dir": condor_dir,
                 "batch_list": batch_list,
             }

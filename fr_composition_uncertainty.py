@@ -27,6 +27,10 @@ Diagnostic only; it is not applied as a correction or a separate systematic.
 
 from __future__ import print_function
 
+import analyzeZX as campaign
+if __name__ == "__main__":
+    campaign.run_selected_years()
+
 import csv
 import math
 import os
@@ -41,20 +45,19 @@ from analyzeZX import stage1_fr_path
 # Production jobs keep analyzeZX.VBS / estimateZX.VBS as they are.
 VBS = False
 
-_EOS = "/eos/user/b/brunetd"
-HTOZZ_HIST_ID_DIR = os.path.join(_EOS, "ZplusXpython_HtoZZ2024", "stage1")
+HTOZZ_HIST_ID_DIR = os.path.join(campaign.HTOZZ_DIR, "stage1")
 HTOZZ_DATA_FR_FILE = os.path.join(
     HTOZZ_HIST_ID_DIR, "Hist_Data_ptl3_Data.root"
 )
 HTOZZ_WZ_REMOVED_FR_FILE = os.path.join(
     HTOZZ_HIST_ID_DIR, "Hist_Data_ptl3_WZremoved.root"
 )
-VBS_HIST_ID_DIR = os.path.join(_EOS, "ZpXVBS2024_results", "ROOT_FILES")
+VBS_HIST_ID_DIR = os.path.join(campaign.VBS_DIR, "ROOT_FILES")
 HTOZZ_OUTPUT_DIR = os.path.join(
-    _EOS, "ZplusXpython_HtoZZ2024", "FR_uncertainty_plots"
+    campaign.HTOZZ_DIR, "FR_uncertainty_plots"
 )
 VBS_OUTPUT_DIR = os.path.join(
-    _EOS, "ZpXVBS2024_results", "FR_uncertainty_plots"
+    campaign.VBS_DIR, "FR_uncertainty_plots"
 )
 
 VAR_NAME = "ptl3"
@@ -130,7 +133,7 @@ COLOR_FAKE = ROOT.kRed - 7
 COLOR_CONV = ROOT.kGreen - 7
 COLOR_BDFAKE = ROOT.kRed - 10
 
-LUMI_LABEL = "109.82 fb^{-1} (13.6 TeV)"
+LUMI_LABEL = campaign.LUMI_LABEL
 
 
 def _safe_integral(hist):

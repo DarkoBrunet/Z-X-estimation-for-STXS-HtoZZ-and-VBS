@@ -8,6 +8,89 @@ import numpy as np
 from MC_composition import PartOrigin, PartOriginFromFlav
 
 
+# Select one or both years. Each enabled year gets its own EOS archive,
+# FR measurement, Condor submission and plots. Add 2022 only once validated.
+RUN_2023 = True
+RUN_2024 = False
+
+INPUT_2023 = "/eos/cms/store/group/phys_higgs/cmshzz4l/cjlst/HIG-26-STXS/261219_MuMVA"
+INPUT_2024 = "/eos/cms/store/group/phys_higgs/cmshzz4l/cjlst/HIG-26-STXS/261127_MuMVA"
+
+# Integrated luminosity in pb^-1. CJLST 5171bc40, samplesNano_2023_Data.csv,
+# line 2: Run C = 17.794/fb and Run D = 9.451/fb. 
+LUMI_2023 = {"2023preBPix": 17794, "2023postBPix": 9451}
+LUMI_2024 = {"2024": 109820}
+
+YEARS = [year for year, enabled in ((2023, RUN_2023), (2024, RUN_2024)) if enabled]
+if not YEARS:
+    raise RuntimeError("Enable at least one year in analyzeZX.py")
+# Condor pins each job to its own year, including when both flags are on.
+YEAR = int(os.environ.get("ZX_JOB_YEAR", YEARS[0]))
+if YEAR not in YEARS:
+    raise RuntimeError("Requested year is disabled in analyzeZX.py")
+INPUT_DIR = {2023: INPUT_2023, 2024: INPUT_2024}[YEAR]
+LUMI_PB = {2023: LUMI_2023, 2024: LUMI_2024}[YEAR]
+LUMI_LABEL = ("%g" % (sum(LUMI_PB.values()) / 1000.0)) + " fb^{-1} (13.6 TeV)"
+EOS = "/eos/user/b/brunetd"
+VBS_DIR = os.path.join(EOS, "ZpXVBS%d_results" % YEAR)
+HTOZZ_DIR = os.path.join(EOS, "ZplusXpython_HtoZZ%d" % YEAR)
+
+
+def run_selected_years():
+    """Run this command once per year before opening any output files."""
+    if len(YEARS) == 1 or "ZX_JOB_YEAR" in os.environ:
+        return
+    import subprocess
+    import sys
+    for year in YEARS:
+        subprocess.run([sys.executable] + sys.argv, check=True,
+                       env=dict(os.environ, ZX_JOB_YEAR=str(year)))
+    raise SystemExit(0)
+
+
+def condor_dir(vbs):
+    mode = "VBS" if vbs else "HtoZZ"
+    if os.environ.get("ZX_JOB_MODE", mode) != mode:
+        raise RuntimeError("Analysis mode changed since Condor submission")
+    return "condor_htozz" if YEAR == 2024 else "condor_2023_" + mode
+
+
+def check_manifest(manifest, vbs):
+    # Existing 2024 manifests predate these fields.
+    if (manifest.get("year", 2024) != YEAR or manifest.get("vbs", vbs) != vbs
+            or manifest.get("lumi_pb", LUMI_PB) != LUMI_PB):
+        raise RuntimeError("Wrong year, mode or luminosity in batch manifest")
+    return manifest
+
+
+def mc_lumi(path):
+    # CJLST overallEventWeight already includes the cross section. Multiply
+    # by this era's luminosity and divide by this file's full Runs sum.
+    # 2024: a single luminosity for all files, including each DY flavour.
+    if YEAR == 2024:
+        return LUMI_PB["2024"]
+    # 2023: inclusive DY and all other MC are independent in C and D.
+    for era, lumi in LUMI_PB.items():
+        if "/" + era + "/" in path:
+            return lumi
+    raise ValueError("Unknown 2023 MC era in " + path)
+
+
+def merged_patterns():
+    # 2023 uses one inclusive DY file per era. Restore the missing 2024
+    # DY -> tau tau sample when available. Each file has its own Runs sum.
+    samples = {
+        "DY50": ["DYJetsToLL"] if YEAR == 2023 else ["DYJetsTo2E", "DYJetsTo2Mu"],
+        "TT": ["TTto2L2Nu"], "WZ": ["WZto3LNu"], "ZZ": ["ZZTo4l"],
+        "HZZ": ["*H125"], "ggZZ": ["ggTo*_Contin_MCFM701"],
+    }
+    patterns = {key: [era + "/" + name + "/ZZ4lAnalysis.root"
+                      for era in LUMI_PB for name in names]
+                for key, names in samples.items()}
+    patterns["Data"] = ["Data%d/*/ZZ4lAnalysis.root" % YEAR]
+    return patterns
+
+
 ELECTRON_ETA_BOUNDARY = 1.479
 
 
@@ -1204,7 +1287,6 @@ def analyzeZX(
     print ("--- Initiating the analyzeZX procedure for file nicknamed as: "+ Nickname +".")
     require_inclusive_jet_mask(fTemplateTree)
 
-    LUMI_INT = 109820
     lineWidth = 2
     leg_xl = 0.50
     leg_xr = 0.90
@@ -1442,6 +1524,7 @@ def analyzeZX(
  
     genEventSumw = 1.0
     if not isData:
+        LUMI_INT = mc_lumi(fTemplateTree.GetCurrentFile().GetName())
         if mc_genEventSumw is not None:
             genEventSumw = mc_genEventSumw
             print(

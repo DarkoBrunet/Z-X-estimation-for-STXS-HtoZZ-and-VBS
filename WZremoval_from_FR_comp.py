@@ -1,3 +1,7 @@
+import analyzeZX as campaign
+if __name__ == "__main__":
+    campaign.run_selected_years()
+
 import os
 
 import ROOT

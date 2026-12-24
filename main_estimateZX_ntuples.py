@@ -1,3 +1,7 @@
+import analyzeZX as campaign
+if __name__ == "__main__":
+    campaign.run_selected_years()
+
 #import stage
 import argparse
 import json
@@ -34,6 +38,9 @@ from main_FR_CR import (
     merged_entry_batches,
 )
 
+if VBS != campaign.VBS:
+    raise RuntimeError("Stage 1 and Stage 2 VBS flags disagree")
+
 FR_TAG_CHOICES = ("nominal", "ge1j", "ge2j")
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 # VBS: stage-2 estimates live next to stage-1 hists in ROOT_FILES/ (overwrite).
@@ -47,7 +54,7 @@ PARTIAL_ESTIMATE_DIR = os.path.join(
 )
 # Submit file, batch list, and out/err/log files must live on AFS since
 # standard schedds cannot read/write them directly on /eos (see main_FR_CR.py).
-CONDOR_DIR = os.path.join(SCRIPT_DIR, "condor_htozz", "stage2")
+CONDOR_DIR = os.path.join(SCRIPT_DIR, campaign.condor_dir(VBS), "stage2")
 varName = "ptl3"
 
 fileList = [
@@ -120,6 +127,9 @@ def write_stage2_manifest(var_name):
         batches = build_stage2_batches(var_name)
         campaign_genEventSumw = compute_campaign_genEventSumw_by_nickname(chunkList)
     manifest = {
+        "year": campaign.YEAR,
+        "vbs": VBS,
+        "lumi_pb": campaign.LUMI_PB,
         "varName": var_name,
         "fr_tags": list(FR_TAG_CHOICES),
         "fake_rate_files": {tag: os.path.basename(_fake_rate_path(tag)) for tag in FR_TAG_CHOICES},
@@ -138,7 +148,7 @@ def write_stage2_manifest(var_name):
 
 def load_stage2_manifest(var_name):
     with open(_manifest_path(var_name)) as handle:
-        return json.load(handle)
+        return campaign.check_manifest(json.load(handle), VBS)
 
 
 def run_condor_batch(batch_index, var_name):
@@ -271,6 +281,7 @@ error           = /dev/null
 log             = %(condor_dir)s/stage2_batches_%(var)s.$(ClusterId).log
 should_transfer_files = NO
 getenv          = True
+environment     = "ZX_JOB_YEAR=%(year)s ZX_JOB_MODE=%(mode)s"
 request_cpus    = 2
 request_memory  = 6000
 request_disk    = 4000000
@@ -281,6 +292,8 @@ queue batch_index from %(batch_list)s
             % {
                 "var": var_name,
                 "executable": os.path.join(SCRIPT_DIR, "run_stage2_batch.sh"),
+                "year": campaign.YEAR,
+                "mode": "VBS" if VBS else "HtoZZ",
                 "condor_dir": condor_dir,
                 "batch_list": batch_list_path,
             }
@@ -398,6 +411,8 @@ if __name__ == "__main__":
         for active_var in active_vars:
             print("\n=== Merge stage-2 partials: %s ===" % active_var)
             merge_stage2_partials(active_var)
+    elif campaign.YEAR == 2023:
+        raise RuntimeError("Use merged Condor batches for 2023, legacy inputs are for other years")
     elif use_chunks:
         for active_var in active_vars:
             run_sequential_chunks(active_var)

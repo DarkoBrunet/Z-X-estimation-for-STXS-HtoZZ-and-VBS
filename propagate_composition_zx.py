@@ -32,6 +32,10 @@ Set VBS below independently of analyzeZX.VBS:
 
 from __future__ import print_function
 
+import analyzeZX as campaign
+if __name__ == "__main__":
+    campaign.run_selected_years()
+
 import csv
 import math
 import os
@@ -42,12 +46,11 @@ from analyzeZX import stage1_fr_path
 from estimateZX import build_sr_histograms
 
 
-_EOS = "/eos/user/b/brunetd"
 # Independent of analyzeZX.VBS / estimateZX.VBS so Condor production can stay
 # on VBS while this script is run on the H->ZZ archive.
 VBS = False
-VBS_DIR = os.path.join(_EOS, "ZpXVBS2024_results")
-HTOZZ_DIR = os.path.join(_EOS, "ZplusXpython_HtoZZ2024")
+VBS_DIR = campaign.VBS_DIR
+HTOZZ_DIR = campaign.HTOZZ_DIR
 ANALYSIS_LABEL = "VBS" if VBS else "HtoZZ"
 if VBS:
     STAGE1_DIR = os.path.join(VBS_DIR, "ROOT_FILES")
@@ -113,7 +116,7 @@ DENOM_NAMES = {
     "MB": "Data_FRmu_EB_d",
     "ME": "Data_FRmu_EE_d",
 }
-LUMI_LABEL = "109.82 fb^{-1} (13.6 TeV)"
+LUMI_LABEL = campaign.LUMI_LABEL
 
 
 def _resolve(basename):

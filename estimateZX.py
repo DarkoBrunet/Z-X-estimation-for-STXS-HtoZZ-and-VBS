@@ -1,4 +1,4 @@
-from analyzeZX import ELECTRON_ETA_BOUNDARY
+from analyzeZX import ELECTRON_ETA_BOUNDARY, mc_lumi
 from analyzeZX import read_genEventSumw_from_events_tree, sum_genEventSumw_from_chunk_paths, iter_tree_entries, require_inclusive_jet_mask
 import glob
 import hashlib
@@ -549,7 +549,6 @@ def estimateZX(
 
 def estimateZX_for_tags(tree, Nickname, rates_by_tag, mc_genEventSumw, varName, entry_range):
     """Select each CR candidate once and fill independent histograms for each FR tag."""
-    LUMI_INT = 109820
     if VBS:
         require_inclusive_jet_mask(tree)
     plot_cfg = _estimate_plot_config(varName)
@@ -577,6 +576,7 @@ def estimateZX_for_tags(tree, Nickname, rates_by_tag, mc_genEventSumw, varName, 
 
     genEventSumw = 1.0
     if not isData:
+        LUMI_INT = mc_lumi(tree.GetCurrentFile().GetName())
         if mc_genEventSumw is not None:
             genEventSumw = mc_genEventSumw
             print(

@@ -1,3 +1,7 @@
+import analyzeZX as campaign
+if __name__ == "__main__":
+    campaign.run_selected_years()
+
 import ROOT
 import os
 import sys
@@ -5,9 +9,8 @@ import sys
 from analyzeZX import VBS
 from estimateZX import build_sr_histograms
 
-_EOS_USER = "/eos/user/b/brunetd"
-HTOZZ_EOS_DIR = os.path.join(_EOS_USER, "ZplusXpython_HtoZZ2024")
-VBS_EOS_DIR = os.path.join(_EOS_USER, "ZpXVBS2024_results")
+HTOZZ_EOS_DIR = campaign.HTOZZ_DIR
+VBS_EOS_DIR = campaign.VBS_DIR
 ANALYSIS_EOS_DIR = VBS_EOS_DIR if VBS else HTOZZ_EOS_DIR
 # VBS estimates sit in ROOT_FILES/; H->ZZ uses stage2/.
 STAGE2_DIR = (

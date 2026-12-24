@@ -1,3 +1,7 @@
+import analyzeZX as campaign
+if __name__ == "__main__":
+    campaign.run_selected_years()
+
 import argparse
 import ROOT
 import math
@@ -6,9 +10,8 @@ from ROOT import TColor
 from estimateZX import build_sr_histograms
 from analyzeZX import divide_fake_rate
 from analyzeZX import stage1_fr_path, setCavasAndStyles, m4l_plot_config, VBS, MZ1_JET_CATEGORIES, PTL3_JET_CATEGORIES
-_EOS_USER = "/eos/user/b/brunetd"
-HTOZZ_EOS_DIR = os.path.join(_EOS_USER, "ZplusXpython_HtoZZ2024")
-VBS_EOS_DIR = os.path.join(_EOS_USER, "ZpXVBS2024_results")
+HTOZZ_EOS_DIR = campaign.HTOZZ_DIR
+VBS_EOS_DIR = campaign.VBS_DIR
 ANALYSIS_EOS_DIR = VBS_EOS_DIR if VBS else HTOZZ_EOS_DIR
 if VBS:
     # Existing VBS archive: hists + estimates in ROOT_FILES/, plots at top level.
@@ -307,7 +310,7 @@ def CRPlot():
 
         leg.Draw("goff")
         
-        tex1 = ROOT.TLatex(0.95,0.96,"109.82 fb^{-1} (13.6 TeV)")
+        tex1 = ROOT.TLatex(0.95,0.96,campaign.LUMI_LABEL)
         tex1.SetNDC()
         tex1.SetTextAlign(31)
         tex1.SetTextFont(42)
@@ -510,7 +513,7 @@ def CRMatchPlot(sample=None):
 
         leg.Draw("goff")
         
-        tex1 = ROOT.TLatex(0.95,0.96,"109.82 fb^{-1} (13.6 TeV)")
+        tex1 = ROOT.TLatex(0.95,0.96,campaign.LUMI_LABEL)
         tex1.SetNDC()
         tex1.SetTextAlign(31)
         tex1.SetTextFont(42)
@@ -648,7 +651,7 @@ def SRMatchPlot():
         leg.AddEntry(dataPlot, Title, "LP")
         leg.Draw("goff")
 
-        tex1 = ROOT.TLatex(0.95, 0.96, "109.82 fb^{-1} (13.6 TeV)")
+        tex1 = ROOT.TLatex(0.95, 0.96, campaign.LUMI_LABEL)
         tex1.SetNDC(); tex1.SetTextAlign(31); tex1.SetTextFont(42); tex1.SetTextSize(0.03); tex1.SetLineWidth(2)
         tex1.Draw("goff")
         tex2 = ROOT.TLatex(0.15, 0.96, "CMS")
@@ -828,7 +831,7 @@ def SRInputPlot():
             leg.AddEntry(h2, "2P2F", "lep")
             leg.Draw("goff")
 
-            tex1 = ROOT.TLatex(0.95, 0.96, "109.82 fb^{-1} (13.6 TeV)")
+            tex1 = ROOT.TLatex(0.95, 0.96, campaign.LUMI_LABEL)
             tex1.SetNDC(); tex1.SetTextAlign(31); tex1.SetTextFont(42); tex1.SetTextSize(0.03); tex1.SetLineWidth(2)
             tex1.Draw("goff")
             tex2 = ROOT.TLatex(0.15, 0.96, "CMS")
@@ -1078,7 +1081,7 @@ def SRPlot():
 
             leg.Draw("goff")
 
-            tex1 = ROOT.TLatex(0.95, 0.96, "109.82 fb^{-1} (13.6 TeV)")
+            tex1 = ROOT.TLatex(0.95, 0.96, campaign.LUMI_LABEL)
             tex1.SetNDC()
             tex1.SetTextAlign(31)
             tex1.SetTextFont(42)
@@ -1210,7 +1213,7 @@ def SRTotalPlot():
 
             leg.Draw("goff")
 
-            tex1 = ROOT.TLatex(0.95, 0.96, "109.82 fb^{-1} (13.6 TeV)")
+            tex1 = ROOT.TLatex(0.95, 0.96, campaign.LUMI_LABEL)
             tex1.SetNDC()
             tex1.SetTextAlign(31)
             tex1.SetTextFont(42)
@@ -1499,7 +1502,7 @@ def PlotNDProcess(Type, VarP, jet_tag=None):
         dataPlot.Draw("same e1 goff")
         leg.Draw("goff")
         
-        tex = ROOT.TLatex(0.95,0.96,"109.82 fb^{-1} (13.6 TeV)")
+        tex = ROOT.TLatex(0.95,0.96,campaign.LUMI_LABEL)
         tex.SetNDC()
         tex.SetTextAlign(31)
         tex.SetTextFont(42)
@@ -1824,7 +1827,7 @@ def PlotNDMatched(Type, VarP, jet_tag=None):
         leg.Draw("goff")
         
         
-        tex = ROOT.TLatex(0.95,0.96,"109.82 fb^{-1} (13.6 TeV)")
+        tex = ROOT.TLatex(0.95,0.96,campaign.LUMI_LABEL)
         tex.SetNDC()
         tex.SetTextAlign(31)
         tex.SetTextFont(42)
@@ -2154,7 +2157,7 @@ def _plot_fr_vs_ptl3_variant(data_path, wz_path, out_suffix, tag):
         leg.AddEntry(h_ee_wzr, lep_label + ", " + endcap_label + " WZ removed", "LP")
         leg.Draw()
 
-        tex_lumi = ROOT.TLatex(0.96, 0.94, "109.82 fb^{-1} (13.6 TeV)")
+        tex_lumi = ROOT.TLatex(0.96, 0.94, campaign.LUMI_LABEL)
         tex_lumi.SetNDC(); tex_lumi.SetTextAlign(31); tex_lumi.SetTextFont(42); tex_lumi.SetTextSize(0.035)
         tex_lumi.Draw()
         tex_cms = ROOT.TLatex(0.14, 0.94, "CMS")
@@ -2244,7 +2247,7 @@ def PlotFRvsMZ1():
         leg.AddEntry(h_ee, lep_label + ", EE", "LP")
         leg.Draw()
 
-        tex_lumi = ROOT.TLatex(0.96, 0.94, "109.82 fb^{-1} (13.6 TeV)")
+        tex_lumi = ROOT.TLatex(0.96, 0.94, campaign.LUMI_LABEL)
         tex_lumi.SetNDC(); tex_lumi.SetTextAlign(31); tex_lumi.SetTextFont(42); tex_lumi.SetTextSize(0.035)
         tex_lumi.Draw()
         tex_cms = ROOT.TLatex(0.14, 0.94, "CMS")
