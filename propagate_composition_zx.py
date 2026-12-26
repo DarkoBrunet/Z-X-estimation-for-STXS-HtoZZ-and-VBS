@@ -1171,7 +1171,7 @@ def _export_vbs(tag, directory, native=False):
             # nano2hists books the inclusive sample twice, with and without a prefix.
             prefixes = ("", cat + "/") if cat == campaign.VBS_CATEGORIES[0] else (cat + "/",)
             for prefix in prefixes:
-                target = output if native or not prefix else output.mkdir(cat)
+                target = output if not prefix else output.mkdir(cat)
                 for obs, bins in campaign.VBS_OBSERVABLES.items():
                     if prefix and obs.startswith(campaign.VBS_LEPTON_ROLES):
                         continue  # individual Z daughters are top-level only
@@ -1179,7 +1179,7 @@ def _export_vbs(tag, directory, native=False):
                     for ch in channels:
                         key = campaign.zx_key(cat, obs, "tot", ch, tag)
                         name = obs if ch == "all" else obs + "_" + ch
-                        h = _clone(data, key, prefix + name if native else name)
+                        h = _clone(data, key, name)
                         if (h.GetNbinsX(), h.GetXaxis().GetXmin(), h.GetXaxis().GetXmax()) != bins:
                             raise RuntimeError("Unexpected binning for " + key)
                         if any(not math.isfinite(x) for i in range(h.GetNbinsX() + 2)
@@ -1187,10 +1187,14 @@ def _export_vbs(tag, directory, native=False):
                             raise RuntimeError("Non-finite template " + key)
                         h.SetTitle("")
                         campaign.vbs_axis(h, obs)
-                        output.cd()
                         if native:
-                            if write_resultmap(ResultMap(nominal=h)) != 1:
-                                raise RuntimeError("Failed to write " + h.GetName())
+                            # Older ZZVBS writers call Write() and return None.
+                            # Use a real ROOT directory and verify the key there.
+                            if not target.cd():
+                                raise RuntimeError("Cannot select " + target.GetPath())
+                            write_resultmap(ResultMap(nominal=h))
+                            if not target.GetKey(name):
+                                raise RuntimeError("Failed to write " + prefix + name)
                         elif target.WriteTObject(h, name) <= 0:
                             raise RuntimeError("Failed to write " + name)
     os.replace(path + ".part", path)
