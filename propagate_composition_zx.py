@@ -36,6 +36,7 @@ import analyzeZX as campaign
 if __name__ == "__main__":
     campaign.run_selected_years()
 
+import argparse
 import csv
 import math
 import os
@@ -48,7 +49,7 @@ from estimateZX import build_sr_histograms
 
 # Independent of analyzeZX.VBS / estimateZX.VBS so Condor production can stay
 # on VBS while this script is run on the H->ZZ archive.
-VBS = False
+VBS = True
 VBS_DIR = campaign.VBS_DIR
 HTOZZ_DIR = campaign.HTOZZ_DIR
 ANALYSIS_LABEL = "VBS" if VBS else "HtoZZ"
@@ -59,22 +60,6 @@ if VBS:
     FINAL_DIR = os.path.join(STAGE2_DIR, "final_numbers")
     PUBLIC_PLOT_DIR = os.path.join(VBS_DIR, "ZX_composition")
     PERPT_MC_FILE = os.path.join(FINAL_DIR, "composition_perpt_mc.root")
-    DATA_FR_FILES = {
-        "nominal": os.path.join(STAGE1_DIR, "Hist_Data_ptl3_Data.root"),
-        "ge1j": stage1_fr_path(STAGE1_DIR, "Data", "ptl3", "Data", "ge1j"),
-        "ge2j": stage1_fr_path(STAGE1_DIR, "Data", "ptl3", "Data", "ge2j"),
-    }
-    WZ_FR_FILES = {
-        "nominal": os.path.join(STAGE1_DIR, "Hist_MC_ptl3_WZ.root"),
-        "ge1j": stage1_fr_path(STAGE1_DIR, "MC", "ptl3", "WZ", "ge1j"),
-        "ge2j": stage1_fr_path(STAGE1_DIR, "MC", "ptl3", "WZ", "ge2j"),
-    }
-    ESTIMATE_FILES = {
-        "nominal": ("estimateZXData", "estimateZXZZ"),
-        "ge1j": ("estimateZXData_ge1j", "estimateZXZZ_ge1j"),
-        "ge2j": ("estimateZXData_ge2j", "estimateZXZZ_ge2j"),
-    }
-    DEFAULT_TAGS = ("nominal", "ge1j", "ge2j")
 else:
     STAGE1_DIR = os.path.join(HTOZZ_DIR, "stage1")
     STAGE2_DIR = os.path.join(HTOZZ_DIR, "stage2")
@@ -82,22 +67,14 @@ else:
     FINAL_DIR = os.path.join(STAGE2_DIR, "final_numbers")
     PUBLIC_PLOT_DIR = os.path.join(HTOZZ_DIR, "ZX_composition")
     PERPT_MC_FILE = os.path.join(FINAL_DIR, "composition_perpt_mc.root")
-    DATA_FR_FILES = {
-        "nominal": os.path.join(STAGE1_DIR, "Hist_Data_ptl3_Data.root"),
-        "ge1j": stage1_fr_path(STAGE1_DIR, "Data", "ptl3", "Data", "ge1j"),
-        "ge2j": stage1_fr_path(STAGE1_DIR, "Data", "ptl3", "Data", "ge2j"),
-    }
-    WZ_FR_FILES = {
-        "nominal": os.path.join(STAGE1_DIR, "Hist_MC_ptl3_WZ.root"),
-        "ge1j": stage1_fr_path(STAGE1_DIR, "MC", "ptl3", "WZ", "ge1j"),
-        "ge2j": stage1_fr_path(STAGE1_DIR, "MC", "ptl3", "WZ", "ge2j"),
-    }
-    ESTIMATE_FILES = {
-        "nominal": ("estimateZXData", "estimateZXZZ"),
-        "ge1j": ("estimateZXData_ge1j", "estimateZXZZ_ge1j"),
-        "ge2j": ("estimateZXData_ge2j", "estimateZXZZ_ge2j"),
-    }
-    DEFAULT_TAGS = ("nominal", "ge1j", "ge2j")
+DEFAULT_TAGS = campaign.VBS_FR_TAGS if VBS else ("nominal", "ge1j", "ge2j")
+DATA_FR_FILES = {tag: stage1_fr_path(STAGE1_DIR, "Data", "ptl3", "Data", tag) for tag in DEFAULT_TAGS}
+WZ_FR_FILES = {tag: stage1_fr_path(STAGE1_DIR, "MC", "ptl3", "WZ", tag) for tag in DEFAULT_TAGS}
+ESTIMATE_FILES = {
+    tag: tuple("estimateZX" + sample + ("" if tag == "nominal" else "_" + tag)
+               for sample in ("Data", "ZZ"))
+    for tag in DEFAULT_TAGS
+}
 CHANNELS = (
     ("4e", "electron"),
     ("4mu", "muon"),
@@ -484,6 +461,7 @@ def _draw_tot_band(
     envelope_label="2P2F mix envelope",
     method_label="inclusive FR",
     central_label="data ZX",
+    observable=None,
 ):
     canvas = ROOT.TCanvas("c_" + os.path.basename(out_base), out_base, 0, 0, 800, 600)
     canvas.SetLeftMargin(0.15)
@@ -502,6 +480,8 @@ def _draw_tot_band(
     frame.SetDirectory(0)
     frame.GetXaxis().SetTitle("m_{4l} [GeV]")
     frame.GetYaxis().SetTitle("Z+X events / bin")
+    if observable:
+        campaign.vbs_axis(frame, observable)
     frame.GetXaxis().SetTitleSize(0.05)
     frame.GetYaxis().SetTitleSize(0.05)
     frame.GetXaxis().SetLabelSize(0.045)
@@ -543,8 +523,9 @@ def _draw_tot_band(
     legend.Draw()
     _cms_prelim(canvas)
     canvas._keep = (frame, graph, combined_graph, nominal, legend)
-    canvas.SaveAs(out_base + ".pdf")
-    canvas.SaveAs(out_base + ".png")
+    for ext in campaign.VBS_PLOT_FORMATS if observable else ("pdf", "png"):
+        canvas.SaveAs(out_base + "." + ext)
+    canvas.Close()
 
 
 def _draw_comparison_bands(plot_specs, out_dir, public_dir):
@@ -1096,14 +1077,155 @@ def run_tag(fr_tag):
     )
 
 
+def _vbs_perpt_predictions(source, tag, category, obs, variant):
+    """Freeze the MC hybrid choice separately in every channel and spectrum."""
+    from composition_perpt_loop import _hist_name
+    predictions = {}
+    for channel, _ in CHANNELS:
+        pair = []
+        for kind in ("z1l_" + variant, "cr_" + variant):
+            inputs = []
+            for cr in ("2P2F", "3P1F"):
+                key = _hist_name(tag, kind, cr, channel, category, obs)
+                inputs.append(_clone(source, key, key + "_input"))
+            if not pair:
+                choice, _, _ = _nominal_choice(*inputs)
+            hist, _, _ = _combine_channel(*inputs, 1., 1., choice, kind + "_" + channel)
+            pair.append(hist)
+        predictions[channel] = pair
+    # Sum the channel predictions before forming a relative variation.
+    predictions["all"] = [_add_channels(group, "sum_" + str(i))
+                          for i, group in enumerate(zip(*predictions.values()))]
+    return predictions
+
+
+def _vbs_templates(tag, plot_channels, draw):
+    """Save all per-pT bands separately from the unchanged nominal data errors."""
+    directory = os.path.join(FINAL_DIR, "composition_" + tag)
+    os.makedirs(directory, exist_ok=True)
+    path = os.path.join(directory, "vbs_templates.root")
+    summary = os.path.join(directory, "vbs_perpt.csv")
+    with ROOT.TFile.Open(PERPT_MC_FILE, "READ") as source, \
+            ROOT.TFile.Open(os.path.join(FINAL_DIR, "estimate_final_numbers.root"), "READ") as data, \
+            ROOT.TFile.Open(path + ".part", "RECREATE") as output, \
+            open(summary + ".part", "w", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(("category", "observable", "channel", "variant", "data", "mc_z1l",
+                         "mc_cr", "delta", "nonzero_data_bins_without_positive_mc"))
+        for cat in campaign.VBS_CATEGORIES:
+            folder = output.mkdir(cat)
+            for obs in ("m4l", *campaign.VBS_OBSERVABLES):
+                dest = folder.mkdir(obs)
+                data_hists = {}
+                bands = {}
+                for ch in ("all", *campaign.VBS_CHANNELS):
+                    key = campaign.zx_key(cat, obs, "tot", ch, tag)
+                    data_hists[ch] = _clone(data, key, "data_" + ch)
+                    dest.WriteTObject(data_hists[ch], "nominal_" + ch)
+                for variant in MIX_VARIANTS:
+                    mix = variant["key"]
+                    models = _vbs_perpt_predictions(source, tag, cat, obs, mix)
+                    for ch, (ref, alt) in models.items():
+                        central = data_hists[ch]
+                        if not all(campaign.same_axis(central, h) for h in (ref, alt)):
+                            raise RuntimeError(f"Incompatible binning: {cat}/{obs}/{ch}/{mix}")
+                        stem = mix + "_" + ch
+                        up, down = _transfer_envelope(central, ref, alt, stem + "_up", stem + "_down")
+                        bands[ch, mix] = (up, down)
+                        for hist in (up, down):
+                            dest.WriteTObject(hist, hist.GetName())
+                        n0, n1 = ref.Integral(), alt.Integral()
+                        missing = sum(central.GetBinContent(i) != 0 and ref.GetBinContent(i) <= 0
+                                      for i in range(1, central.GetNbinsX() + 1))
+                        writer.writerow((cat, obs, ch, mix, central.Integral(), n0, n1,
+                                         (n0 - n1) / n0 if n0 > 0 else "", missing))
+                if draw:
+                    for ch in plot_channels:
+                        plot_dir = os.path.join(PUBLIC_PLOT_DIR, tag, cat, ch)
+                        os.makedirs(plot_dir, exist_ok=True)
+                        for prompt, label in (("noprompt", "no prompt"), ("leftover", "WZ removed, residual prompt")):
+                            header = _fr_method_header(tag, f"per-p_{{T}} FR, {label}", cat + " " + ch)
+                            _draw_tot_band(data_hists[ch], *bands[ch, prompt], *bands[ch, "combined_" + prompt],
+                                           os.path.join(plot_dir, obs + "_" + prompt), header=header,
+                                           observable=obs)
+    os.replace(path + ".part", path)
+    os.replace(summary + ".part", summary)
+    print("Wrote", path, summary)
+
+
+def _export_vbs(tag, directory, native=False):
+    """Export data-driven central shapes only. MC composition alternatives stay separate."""
+    if native:
+        from ZZVBS_analysis.Analysis.utils import write_resultmap
+
+        # Same nominal-only protocol as nano2hists.py with --no-syst.
+        class ResultMap(dict):
+            def GetKeys(self):
+                return self.keys()
+
+    os.makedirs(directory, exist_ok=True)
+    path = os.path.join(directory, f"ZX_{campaign.YEAR}_{tag}.root")
+    with ROOT.TFile.Open(os.path.join(FINAL_DIR, "estimate_final_numbers.root"), "READ") as data, \
+            ROOT.TFile.Open(path + ".part", "RECREATE") as output:
+        for cat in campaign.VBS_CATEGORIES:
+            # nano2hists books the inclusive sample twice, with and without a prefix.
+            prefixes = ("", cat + "/") if cat == campaign.VBS_CATEGORIES[0] else (cat + "/",)
+            for prefix in prefixes:
+                target = output if native or not prefix else output.mkdir(cat)
+                for obs, bins in campaign.VBS_OBSERVABLES.items():
+                    if prefix and obs.startswith(campaign.VBS_LEPTON_ROLES):
+                        continue  # individual Z daughters are top-level only
+                    channels = ("all", *campaign.VBS_CHANNELS) if not prefix and obs == "ZZ_mass" else ("all",)
+                    for ch in channels:
+                        key = campaign.zx_key(cat, obs, "tot", ch, tag)
+                        name = obs if ch == "all" else obs + "_" + ch
+                        h = _clone(data, key, prefix + name if native else name)
+                        if (h.GetNbinsX(), h.GetXaxis().GetXmin(), h.GetXaxis().GetXmax()) != bins:
+                            raise RuntimeError("Unexpected binning for " + key)
+                        if any(not math.isfinite(x) for i in range(h.GetNbinsX() + 2)
+                               for x in (h.GetBinContent(i), h.GetBinError(i))):
+                            raise RuntimeError("Non-finite template " + key)
+                        h.SetTitle("")
+                        campaign.vbs_axis(h, obs)
+                        output.cd()
+                        if native:
+                            if write_resultmap(ResultMap(nominal=h)) != 1:
+                                raise RuntimeError("Failed to write " + h.GetName())
+                        elif target.WriteTObject(h, name) <= 0:
+                            raise RuntimeError("Failed to write " + name)
+    os.replace(path + ".part", path)
+    print("Wrote", path)
+
+
 def main():
     ROOT.gROOT.SetBatch(True)
     ROOT.TH1.AddDirectory(False)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("tags", nargs="*", help="FR tags to process")
+    if VBS:
+        parser.add_argument("--channels", nargs="+", choices=("all", *campaign.VBS_CHANNELS),
+                            default=campaign.VBS_PLOT_CHANNELS, help="Channels for new band plots")
+        parser.add_argument("--no-band-plots", action="store_true", help="Skip additional VBS band plots")
+        parser.add_argument("--export-vbs", action="store_true",
+                            help="Only export central histograms using the installed ZZVBS_analysis writer")
+        parser.add_argument("--export-dir", help="Override the native VBShisto destination")
+    args = parser.parse_args()
+    tags = args.tags or list(DEFAULT_TAGS)
+    if not set(tags).issubset(ESTIMATE_FILES):
+        parser.error("Unknown FR tag")
+    if VBS and args.export_vbs:
+        for tag in args.tags or [campaign.VBS_DEFAULT_FR]:
+            _export_vbs(tag, args.export_dir or os.path.join(FINAL_DIR, "VBShisto"), native=True)
+        return 0
+    if VBS and args.export_dir:
+        parser.error("--export-dir requires --export-vbs")
     os.makedirs(FINAL_DIR, exist_ok=True)
-    tags = sys.argv[1:] or list(DEFAULT_TAGS)
     for tag in tags:
         print("\n======== %s ========" % tag)
         run_tag(tag)
+        if VBS:
+            _vbs_templates(tag, args.channels, not args.no_band_plots)
+            _export_vbs(tag, os.path.join(FINAL_DIR, "portable"))
     return 0
 
 

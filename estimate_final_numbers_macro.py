@@ -52,40 +52,56 @@ def _resolve_estimate_file(basename):
     raise RuntimeError("Missing estimate file: %s" % basename)
 
 
-_estimate_path = _resolve_estimate_file("estimateZXData")
-_zz_path = _resolve_estimate_file("estimateZXZZ")
-
-_fileData = ROOT.TFile(_estimate_path, "READ")
-_fileZZ = ROOT.TFile(_zz_path, "READ")
-h2, h3, totals, errors = build_sr_histograms(_fileData, _fileZZ)
-suffixes = ("", "_4e", "_4mu", "_2e2mu", "_2mu2e")
-
-for label, source in (("Data", _fileData), ("ZZ", _fileZZ)):
-    print("------------3P1F %s-----------------" % label)
-    for suffix in suffixes:
-        hist = source.Get("h1D_m4l_SR_3P1F" + suffix)
-        prefix = "h1D_m4l" if label == "Data" else "ZZ"
-        print("%s_SR_3P1F%s = %s" % (prefix, suffix, hist.Integral()))
-_fileData.Close()
-_fileZZ.Close()
-
-print("--------Final Z+X estimates----------")
 _output_root_path = os.path.join(FINAL_NUMBERS_DIR, "estimate_final_numbers.root")
 _output_root = ROOT.TFile(_output_root_path, "RECREATE")
-for name, group in (("2P2F", h2), ("3P1F", h3), ("tot", totals)):
-    for suffix in suffixes:
-        hist = group[suffix]
-        print("h1D_m4l_SR_%s%s = %s" % (name, suffix, hist.Integral()))
-        key = "3P1F_ZZsub" if name == "3P1F" else name
-        hist.Write("h1D_m4l_SR_" + key + suffix)
-    print("--------------------------------")
-_output_root.Close()
+for tag in campaign.VBS_FR_TAGS if VBS else ("nominal",):
+    tag_suffix = "" if tag == "nominal" else "_" + tag
+    _estimate_path = _resolve_estimate_file("estimateZXData" + tag_suffix)
+    _zz_path = _resolve_estimate_file("estimateZXZZ" + tag_suffix)
 
-for suffix in suffixes:
-    cr, fr, stat = errors[suffix]
-    print("SR_tot%s = %.4f +/- %.4f (CR incl. ZZ: %.4f, FR: %s)" %
-          (suffix, totals[suffix].Integral(), stat, cr,
-           "%.4f" % fr if fr is not None else "unavailable"))
+    _fileData = ROOT.TFile(_estimate_path, "READ")
+    _fileZZ = ROOT.TFile(_zz_path, "READ")
+    for category in campaign.VBS_CATEGORIES if VBS else (None,):
+        hist_prefix = campaign.category_prefix(category)
+        if VBS:
+            print("--------- %s, %s FR ---------" % (category, tag))
+        h2, h3, totals, errors = build_sr_histograms(_fileData, _fileZZ, category)
+        suffixes = ("", "_4e", "_4mu", "_2e2mu", "_2mu2e")
+
+        for label, source in (("Data", _fileData), ("ZZ", _fileZZ)):
+            print("------------3P1F %s-----------------" % label)
+            for suffix in suffixes:
+                hist = source.Get(hist_prefix + "h1D_m4l_SR_3P1F" + suffix)
+                prefix = "h1D_m4l" if label == "Data" else "ZZ"
+                print("%s_SR_3P1F%s = %s" % (prefix, suffix, hist.Integral()))
+
+        print("--------Final Z+X estimates----------")
+        _output_root.cd()
+        for name, group in (("2P2F", h2), ("3P1F", h3), ("tot", totals)):
+            for suffix in suffixes:
+                hist = group[suffix]
+                print("h1D_m4l_SR_%s%s = %s" % (name, suffix, hist.Integral()))
+                key = "3P1F_ZZsub" if name == "3P1F" else name
+                hist.Write(hist_prefix + "h1D_m4l_SR_" + key + suffix + tag_suffix)
+            print("--------------------------------")
+
+        for suffix in suffixes:
+            cr, fr, stat = errors[suffix]
+            print("SR_tot%s = %.4f +/- %.4f (CR incl. ZZ: %.4f, FR: %s)" %
+                  (suffix, totals[suffix].Integral(), stat, cr,
+                   "%.4f" % fr if fr is not None else "unavailable"))
+
+        # Recompute the hybrid estimate in each observable's own bins.
+        if VBS:
+            for observable in campaign.VBS_OBSERVABLES:
+                h2, h3, totals, _ = build_sr_histograms(_fileData, _fileZZ, category, observable)
+                for key, group in (("2P2F", h2), ("3P1F_ZZsub", h3), ("tot", totals)):
+                    for suffix, hist in group.items():
+                        hist.Write(campaign.zx_key(category, observable, key, suffix[1:] or "all", tag))
+
+    _fileData.Close()
+    _fileZZ.Close()
+_output_root.Close()
 
 print("Wrote %s" % _output_txt_path)
 print("Wrote %s" % _output_root_path)

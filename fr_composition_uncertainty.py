@@ -43,7 +43,7 @@ from analyzeZX import stage1_fr_path
 # Analysis mode for this script only (independent of analyzeZX.VBS).
 # False = H->ZZ (inclusive CR, m4l from ~70 GeV); True = VBS-gated CR.
 # Production jobs keep analyzeZX.VBS / estimateZX.VBS as they are.
-VBS = False
+VBS = True
 
 HTOZZ_HIST_ID_DIR = os.path.join(campaign.HTOZZ_DIR, "stage1")
 HTOZZ_DATA_FR_FILE = os.path.join(
@@ -73,7 +73,8 @@ def _resolve_input_dir():
 INPUT_DIR = _resolve_input_dir()
 BASE_OUT_DIR = VBS_OUTPUT_DIR if VBS else HTOZZ_OUTPUT_DIR
 OUT_DIR = BASE_OUT_DIR
-FR_TAGS = (None, "ge1j", "ge2j")
+FR_TAGS = (tuple(None if t == "nominal" else t for t in campaign.VBS_FR_TAGS)
+           if VBS else (None, "ge1j", "ge2j"))
 ANALYSIS_MODE = "VBS" if VBS else "HtoZZ"
 
 CR_SECTIONS = [
@@ -887,6 +888,7 @@ def _build_cr_mix(
     region,
     tag_label,
     origin_keys=None,
+    category=None,
 ):
     """Build the integrated and per-bin transfer from the selected CR mix."""
     origin_keys = origin_keys or NONPROMPT_ORIGIN_KEYS
@@ -895,7 +897,7 @@ def _build_cr_mix(
     else:
         section = _cr_flavour_section(cr_kind.split("_", 1)[0], region)
     tag = "transfer_%s_%s_%s" % (tag_label, cr_kind, region)
-    histograms = _cr_transfer_origin_histograms(cr_files, section, tag)
+    histograms = _cr_transfer_origin_histograms(cr_files, section, tag, category)
     composition, covariance = _cr_composition_percentages(histograms)
     if not composition or sum(composition[key] for key in origin_keys) <= 0.0:
         raise RuntimeError("Empty %s composition for %s" % (cr_kind, region))
@@ -958,7 +960,7 @@ def _origin_fr_histograms(files, region, tag):
     return output
 
 
-def _cr_transfer_origin_histograms(files, section, tag):
+def _cr_transfer_origin_histograms(files, section, tag, category=None):
     """Pool transfer inputs in units of weighted failing leptons."""
     sections = CR_COMBINED_SECTIONS[section]
     pooled = section in ("electron", "muon")
@@ -972,7 +974,7 @@ def _cr_transfer_origin_histograms(files, section, tag):
                 continue
             samples = _files_excluding(files, ("ZZ",)) if kind == "3P1F" else files
             name = "%s_%s_%s" % (tag, origin, kind)
-            hist = _clone_sum_cr_sections(samples, hist_origin, splits, name)
+            hist = _clone_sum_cr_sections(samples, hist_origin, splits, name, category)
             if not hist:
                 raise RuntimeError("Missing CR origin histogram for " + name)
             # The legacy m4l inputs fill each 2P2F lepton with half weight.
@@ -1660,12 +1662,12 @@ def compute_z1l_composition(files, tex_handle):
         )
 
 
-def _clone_sum_cr_sections(files, origin, sections, out_name):
+def _clone_sum_cr_sections(files, origin, sections, out_name, category=None):
     histograms = []
     for section in sections:
         histogram = _clone_sum(
             files,
-            "h1D_m4l_%s_%s" % (origin, section),
+            campaign.category_prefix(category) + "h1D_m4l_%s_%s" % (origin, section),
             "%s_%s" % (out_name, section),
         )
         if histogram:
@@ -2429,7 +2431,7 @@ TRANSFER_VARIANTS = (
 )
 
 
-def compute_vbs_cr_transfer(origin_files, cr_files, fr_tag):
+def compute_vbs_cr_transfer(origin_files, cr_files, fr_tag, category=None):
     """Compare separate and combined 2P2F and 3P1F fake-rate transfer bands.
 
     All three mixtures use noprompt and leftover-prompt treatments. Combined
@@ -2494,6 +2496,7 @@ def compute_vbs_cr_transfer(origin_files, cr_files, fr_tag):
         "Bands use |F_CR/F_Z1L - 1| as a symmetric relative odds variation,",
         "mapped back to FR around the unchanged WZ-subtracted data central values.",
         "MC-stat ratio errors are diagnostic and are not added to the band.",
+        "Four-lepton selection: %s" % (category or ANALYSIS_MODE),
         "CR fractions are inclusive in the m4l histogram range.",
         "CSV c_* fields are fractions before renormalizing over the selected origins.",
         "CR fractions are pooled over pT and detector region by flavour.",
@@ -2643,7 +2646,7 @@ def compute_vbs_cr_transfer(origin_files, cr_files, fr_tag):
                     variant["cr"],
                     region,
                     tag_label,
-                    origin_keys=variant["origin_keys"],
+                    origin_keys=variant["origin_keys"], category=category,
                 )
                 composition = mix["composition"]
                 region_result[variant["cr"]] = {
@@ -2819,7 +2822,12 @@ def main():
                 tex_handle,
                 cr_files=composition_files,
             )
-            compute_vbs_cr_transfer(origin_files, cr_files, fr_tag)
+            # Only the failing-lepton composition depends on the four-lepton gate.
+            for category in campaign.VBS_CATEGORIES if VBS else (None,):
+                OUT_DIR = campaign.transfer_dir(BASE_OUT_DIR, tag_label, category)
+                os.makedirs(OUT_DIR, exist_ok=True)
+                compute_vbs_cr_transfer(origin_files, cr_files, fr_tag, category)
+            OUT_DIR = os.path.join(BASE_OUT_DIR, tag_label)
             if not VBS and fr_tag is None:
                 compute_htozz_composition_summary(
                     origin_files, categor_perc, tex_handle

@@ -41,7 +41,7 @@ from main_FR_CR import (
 if VBS != campaign.VBS:
     raise RuntimeError("Stage 1 and Stage 2 VBS flags disagree")
 
-FR_TAG_CHOICES = ("nominal", "ge1j", "ge2j")
+FR_TAG_CHOICES = campaign.VBS_FR_TAGS if VBS else ("nominal", "ge1j", "ge2j")
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 # VBS: stage-2 estimates live next to stage-1 hists in ROOT_FILES/ (overwrite).
 # H->ZZ: stage2/ subdirectory.

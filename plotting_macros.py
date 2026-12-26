@@ -3,6 +3,7 @@ if __name__ == "__main__":
     campaign.run_selected_years()
 
 import argparse
+from contextlib import ExitStack
 import ROOT
 import math
 import os
@@ -35,9 +36,9 @@ else:
     FR_MZ1_PLOT_DIR = os.path.join(PLOT_BASE_DIR, "FR_mZ1_plots")
 
 
-def _draw_analysis_mode(canvas):
+def _draw_analysis_mode(canvas, category=None):
     canvas.cd()
-    label = ROOT.TLatex(0.16, 0.88, "VBS" if VBS else "HtoZZ")
+    label = ROOT.TLatex(0.16, 0.88, category or ("VBS" if VBS else "HtoZZ"))
     label.SetNDC()
     label.SetTextFont(42)
     label.SetTextSize(0.03)
@@ -74,11 +75,20 @@ def _make_stack_frame(name, cfg):
     return frame
 
 # The VBS CR requires at least two jets. HtoZZ currently uses inclusive CRs.
-CR_DATA_ESTIMATE = "estimateZXData_ge2j" if VBS else "estimateZXData"
-CR_OVERLAY_LABEL = "2P2F contribution (#geq2 jet FR)" if VBS else "2P2F contribution"
+FR_SR_METHOD_LABELS = {
+    "nominal": "",
+    "ge1j": "#geq1 jet FR",
+    "ge2j": "#geq2 jet FR",
+}
+CR_FR_TAG = campaign.VBS_DEFAULT_FR if VBS else "nominal"
+CR_DATA_ESTIMATE = "estimateZXData" + ("" if CR_FR_TAG == "nominal" else "_" + CR_FR_TAG)
+CR_OVERLAY_LABEL = "2P2F contribution"
+if VBS:
+    CR_OVERLAY_LABEL += " (" + (FR_SR_METHOD_LABELS[CR_FR_TAG] or "inclusive FR") + ")"
 
 
-def CRPlot():
+def CRPlot(category=None):
+    prefix = campaign.category_prefix(category)
     m4l_cfg = m4l_plot_config()
     histName = ["2P2F","2P2F_4e","2P2F_4mu","2P2F_2e2mu","2P2F_2mu2e","3P1F","3P1F_4e","3P1F_4mu","3P1F_2e2mu","3P1F_2mu2e"]
     StackTitle = "Proba"
@@ -214,14 +224,14 @@ def CRPlot():
             _file.append(ROOT.TFile("Hist_"+Title+"_"+variableN+"_"+ProcessNames[i]+".root"))
             
             if (i==0) :
-                dataPlot = _file[i].Get("h1D_m4l_"+histName[p])
+                dataPlot = _file[i].Get(prefix + "h1D_m4l_"+histName[p])
                 histPlot.append(dataPlot)
 
                 print( "Data " + histName[p]+ " := "  + str(dataPlot.Integral()) )
                 
             
             else:
-                histPlot.append(_file[i].Get("h1D_m4l_"+histName[p]))
+                histPlot.append(_file[i].Get(prefix + "h1D_m4l_"+histName[p]))
                 histPlot[i].SetFillColor(TColor.GetColor(Fillcolors[i-1]))
                 histPlot[i].SetLineColor(TColor.GetColor(Linecolors[i-1]))
                 histPlot[i].SetFillStyle(1001)
@@ -288,14 +298,14 @@ def CRPlot():
         dataPlot.GetZaxis().SetTitleSize(0.035)
         dataPlot.GetZaxis().SetTitleFont(42)
         
-        dataPlot.GetYaxis().SetRangeUser(0, 1.3 * dataPlot.GetMaximum())
+        dataPlot.GetYaxis().SetRangeUser(0, 1.3 * max(dataPlot.GetMaximum(), 1.0))
         dataPlot.Draw("e1 goff")
         
         A.Draw("hist same")
         dataPlot.Draw("same e1 goff")
         if ( p>4 ):
             _file2p2f = ROOT.TFile(_resolve_estimate_file(CR_DATA_ESTIMATE), "READ")
-            histPlot2p2f = _file2p2f.Get("h1D_m4l_Add_"+histName[p-5])
+            histPlot2p2f = _file2p2f.Get(prefix + "h1D_m4l_Add_"+histName[p-5])
             
             print("2P2F contr:= " + str(histPlot2p2f.Integral()))
             
@@ -330,14 +340,15 @@ def CRPlot():
         tex3.SetLineWidth(2)
         tex3.Draw("goff")
         
-        _draw_analysis_mode(c1)
-        c1.SaveAs(CR_PLOT_DIR + "/" + histName[p] + "_auto.pdf")
-        c1.SaveAs(CR_PLOT_DIR + "/m" + histName[p] + "_auto.C")
-        c1.SaveAs(CR_PLOT_DIR + "/" + histName[p] + "_auto.root")
+        _draw_analysis_mode(c1, category)
+        c1.SaveAs(CR_PLOT_DIR + "/" + prefix + histName[p] + "_auto.pdf")
+        c1.SaveAs(CR_PLOT_DIR + "/m" + prefix + histName[p] + "_auto.C")
+        c1.SaveAs(CR_PLOT_DIR + "/" + prefix + histName[p] + "_auto.root")
 
 
 
-def CRMatchPlot(sample=None):
+def CRMatchPlot(sample=None, category=None):
+    prefix = campaign.category_prefix(category)
     histName = ["2P2F","2P2F4e","2P2F4mu","2P2F2e2mu","2P2F2mu2e","3P1F","3P1F4e","3P1F4mu","3P1F2e2mu", "3P1F2mu2e"]
     dataName = ["2P2F","2P2F_4e","2P2F_4mu","2P2F_2e2mu","2P2F_2mu2e","3P1F","3P1F_4e","3P1F_4mu","3P1F_2e2mu", "3P1F_2mu2e"]
     Fillcolors = ["#AF0096","#91FFFF","#0000ff","#669965","#3CB371"]
@@ -395,7 +406,7 @@ def CRMatchPlot(sample=None):
             leg.AddEntry(ROOT.nullptr, "MC sample: " + {"WZ": "WZ", "ZZ": "ZZ", "TT": "t#bar{t}", "DY50": "DY"}[sample], "")
         A = ROOT.THStack(StackTitle,StackTitle)
 
-        dataPlot = _file1.Get("h1D_m4l_"+dataName[p])
+        dataPlot = _file1.Get(prefix + "h1D_m4l_"+dataName[p])
         dataPlot.SetDirectory(0)
         m4l_cfg = {
             "nbins": dataPlot.GetNbinsX(),
@@ -412,10 +423,10 @@ def CRMatchPlot(sample=None):
 
         source_files = {"ZZ": _fileZZ, "WZ": _fileWZ, "TT": _fileTT, "DY50": _fileDY}
         selected_files = [source_files[sample]] if sample else list(source_files.values())
-        histPlotC = selected_files[0].Get("h1D_m4l_Conv_"+histName[p]).Clone("h1D_m4l_Conv_"+histName[p]+"_sum")
+        histPlotC = selected_files[0].Get(prefix + "h1D_m4l_Conv_"+histName[p]).Clone("h1D_m4l_Conv_"+histName[p]+"_sum")
         histPlotC.SetDirectory(0)
         for source_file in selected_files[1:]:
-            histPlotC.Add(source_file.Get("h1D_m4l_Conv_"+histName[p]))
+            histPlotC.Add(source_file.Get(prefix + "h1D_m4l_Conv_"+histName[p]))
         histPlotC.SetFillColor(30)
         histPlotC.SetLineColor(1)
         histPlotC.SetFillStyle(1001)
@@ -426,10 +437,10 @@ def CRMatchPlot(sample=None):
         leg.AddEntry(histPlotC,"Conversions","F")
         A.Add(histPlotC)
         
-        histPlotP = selected_files[0].Get("h1D_m4l_Prom_"+histName[p]).Clone("h1D_m4l_Prom_"+histName[p]+"_sum")
+        histPlotP = selected_files[0].Get(prefix + "h1D_m4l_Prom_"+histName[p]).Clone("h1D_m4l_Prom_"+histName[p]+"_sum")
         histPlotP.SetDirectory(0)
         for source_file in selected_files[1:]:
-            histPlotP.Add(source_file.Get("h1D_m4l_Prom_"+histName[p]))
+            histPlotP.Add(source_file.Get(prefix + "h1D_m4l_Prom_"+histName[p]))
         histPlotP.SetFillColor(38)
         histPlotP.SetLineColor(1)
         histPlotP.SetFillStyle(1001)
@@ -439,10 +450,10 @@ def CRMatchPlot(sample=None):
         leg.AddEntry(histPlotP,"Prompt","F")
         A.Add(histPlotP)
         
-        histPlotF = selected_files[0].Get("h1D_m4l_Fake_"+histName[p]).Clone("h1D_m4l_Fake_"+histName[p]+"_sum")
+        histPlotF = selected_files[0].Get(prefix + "h1D_m4l_Fake_"+histName[p]).Clone("h1D_m4l_Fake_"+histName[p]+"_sum")
         histPlotF.SetDirectory(0)
         for source_file in selected_files[1:]:
-            histPlotF.Add(source_file.Get("h1D_m4l_Fake_"+histName[p]))
+            histPlotF.Add(source_file.Get(prefix + "h1D_m4l_Fake_"+histName[p]))
         histPlotF.SetFillColor(46)
         histPlotF.SetLineColor(1)
         histPlotF.SetFillStyle(1001)
@@ -452,10 +463,10 @@ def CRMatchPlot(sample=None):
         leg.AddEntry(histPlotF,"LF Fakes","F")
         A.Add(histPlotF)
         
-        histPlotBD = selected_files[0].Get("h1D_m4l_BDfake_"+histName[p]).Clone("h1D_m4l_BDfake_"+histName[p]+"_sum")
+        histPlotBD = selected_files[0].Get(prefix + "h1D_m4l_BDfake_"+histName[p]).Clone("h1D_m4l_BDfake_"+histName[p]+"_sum")
         histPlotBD.SetDirectory(0)
         for source_file in selected_files[1:]:
-            histPlotBD.Add(source_file.Get("h1D_m4l_BDfake_"+histName[p]))
+            histPlotBD.Add(source_file.Get(prefix + "h1D_m4l_BDfake_"+histName[p]))
         histPlotBD.SetFillColor(49)
         histPlotBD.SetLineColor(1)
         histPlotBD.SetFillStyle(1001)
@@ -486,18 +497,18 @@ def CRMatchPlot(sample=None):
         dataPlot.GetZaxis().SetTitleFont(42)
         
         stack_max = sum(h.GetMaximum() for h in (histPlotC, histPlotP, histPlotF, histPlotBD))
-        dataPlot.GetYaxis().SetRangeUser(0, 1.3 * max(dataPlot.GetMaximum(), stack_max) if sample else 1.3 * dataPlot.GetMaximum())
+        dataPlot.GetYaxis().SetRangeUser(0, 1.3 * max(dataPlot.GetMaximum(), stack_max, 1.0) if sample else 1.3 * max(dataPlot.GetMaximum(), 1.0))
         dataPlot.Draw("e1 goff")
         A.Draw("hist same goff")
         dataPlot.Draw("same e1 goff")
         if (p > 4):
         
             _fileD = ROOT.TFile(_resolve_estimate_file(CR_DATA_ESTIMATE), "READ")
-            histPlot1 = _fileD.Get("h1D_m4l_Add_"+dataName[p-5]).Clone("h1D_m4l_Add_"+dataName[p-5]+"_match")
+            histPlot1 = _fileD.Get(prefix + "h1D_m4l_Add_"+dataName[p-5]).Clone("h1D_m4l_Add_"+dataName[p-5]+"_match")
             histPlot1.SetDirectory(0)
             for process in ("ZZ", "WZ"):
                 process_file = ROOT.TFile("Hist_MC_" + variableN + "_" + process + ".root", "READ")
-                histPlot1.Add(process_file.Get("h1D_m4l_" + dataName[p]))
+                histPlot1.Add(process_file.Get(prefix + "h1D_m4l_" + dataName[p]))
                 process_file.Close()
             print ("h1D_m4l_Add_"+dataName[p-5])
             print (histPlot1.Integral())
@@ -534,9 +545,9 @@ def CRMatchPlot(sample=None):
         tex3.Draw("goff")
         
         output_name = histName[p] + "_match_auto" + ("_" + sample if sample else "")
-        _draw_analysis_mode(c1)
-        c1.SaveAs(CR_PLOT_DIR + "/" + output_name + ".pdf")
-        c1.SaveAs(CR_PLOT_DIR + "/" + output_name + ".C")
+        _draw_analysis_mode(c1, category)
+        c1.SaveAs(CR_PLOT_DIR + "/" + prefix + output_name + ".pdf")
+        c1.SaveAs(CR_PLOT_DIR + "/" + prefix + output_name + ".C")
 
         _fileZZ.Close()
         _fileWZ.Close()
@@ -682,12 +693,7 @@ def _resolve_estimate_file(basename):
 
 
 # Fake-rate variants for SR Z+X estimate plots (stage-2 output tags).
-FR_SR_TAGS = ("nominal", "ge1j", "ge2j")
-FR_SR_METHOD_LABELS = {
-    "nominal": "",
-    "ge1j": "#geq1 jet FR",
-    "ge2j": "#geq2 jet FR",
-}
+FR_SR_TAGS = campaign.VBS_FR_TAGS if VBS else ("nominal", "ge1j", "ge2j")
 FR_SR_ZX_LABELS = {
     "nominal": "Z+X estimate",
     "ge1j": "Z+X estimate (#geq1 jet FR)",
@@ -728,27 +734,28 @@ def _fr_sr_estimate_available(fr_tag, var_name="ptl3"):
     return True
 
 
-def _read_sr_histograms(estimate_basename, zz_basename):
+def _read_sr_histograms(estimate_basename, zz_basename, category):
     data = ROOT.TFile.Open(_resolve_estimate_file(estimate_basename), "READ")
     zz = ROOT.TFile.Open(_resolve_estimate_file(zz_basename), "READ")
     try:
-        return build_sr_histograms(data, zz)
+        return build_sr_histograms(data, zz, category)
     finally:
         data.Close()
         zz.Close()
 
 
-def _build_sr_tot_histograms(estimate_basename="estimateZXData", zz_basename="estimateZXZZ"):
-    return _read_sr_histograms(estimate_basename, zz_basename)[2]
+def _build_sr_tot_histograms(estimate_basename="estimateZXData", zz_basename="estimateZXZZ", category=None):
+    return _read_sr_histograms(estimate_basename, zz_basename, category)[2]
 
 
-def _build_sr_input_histograms(estimate_basename="estimateZXData", zz_basename="estimateZXZZ"):
-    h2, h3, _, _ = _read_sr_histograms(estimate_basename, zz_basename)
+def _build_sr_input_histograms(estimate_basename="estimateZXData", zz_basename="estimateZXZZ", category=None):
+    h2, h3, _, _ = _read_sr_histograms(estimate_basename, zz_basename, category)
     return h3, h2
 
 
-def SRInputPlot():
+def SRInputPlot(category=None):
     """Overlay the weighted SR 3P1F and 2P2F inputs before the final bin-by-bin prescription."""
+    prefix = campaign.category_prefix(category)
     m4l_cfg = m4l_plot_config()
     plot_specs = [
         ("SR_inputs", ""),
@@ -765,7 +772,7 @@ def SRInputPlot():
         data_base, zz_base = _fr_sr_estimate_basenames(fr_tag)
         fr_suffix = _fr_sr_file_suffix(fr_tag)
         method_label = FR_SR_METHOD_LABELS[fr_tag]
-        sr_3p1f, sr_2p2f = _build_sr_input_histograms(data_base, zz_base)
+        sr_3p1f, sr_2p2f = _build_sr_input_histograms(data_base, zz_base, category)
 
         for plot_label, suffix in plot_specs:
             out_label = plot_label + fr_suffix
@@ -841,10 +848,10 @@ def SRInputPlot():
             tex3.SetNDC(); tex3.SetTextFont(52); tex3.SetTextSize(0.0285); tex3.SetLineWidth(2)
             tex3.Draw("goff")
 
-            _draw_analysis_mode(c1)
-            c1.SaveAs(SR_PLOT_DIR + "/" + out_label + "_auto.pdf")
-            c1.SaveAs(SR_PLOT_DIR + "/m" + out_label + "_auto.C")
-            c1.SaveAs(SR_PLOT_DIR + "/" + out_label + "_auto.root")
+            _draw_analysis_mode(c1, category)
+            c1.SaveAs(SR_PLOT_DIR + "/" + prefix + out_label + "_auto.pdf")
+            c1.SaveAs(SR_PLOT_DIR + "/m" + prefix + out_label + "_auto.C")
+            c1.SaveAs(SR_PLOT_DIR + "/" + prefix + out_label + "_auto.root")
 
 
 def SRPlot():
@@ -1109,7 +1116,8 @@ def SRPlot():
             _file_data.Close()
 
 
-def SRTotalPlot():
+def SRTotalPlot(category=None):
+    prefix = campaign.category_prefix(category)
     m4l_cfg = m4l_plot_config()
     plot_specs = [
         ("SR_total", ""),
@@ -1127,7 +1135,7 @@ def SRTotalPlot():
         fr_suffix = _fr_sr_file_suffix(fr_tag)
         total_label = FR_SR_TOTAL_LABELS[fr_tag]
         method_label = FR_SR_METHOD_LABELS[fr_tag]
-        sr_tot = _build_sr_tot_histograms(data_base, zz_base)
+        sr_tot = _build_sr_tot_histograms(data_base, zz_base, category)
 
         for plot_label, sr_suffix in plot_specs:
             out_label = plot_label + fr_suffix
@@ -1233,10 +1241,10 @@ def SRTotalPlot():
             tex3.SetLineWidth(2)
             tex3.Draw("goff")
 
-            _draw_analysis_mode(c1)
-            c1.SaveAs(SR_PLOT_DIR + "/" + out_label + "_auto.pdf")
-            c1.SaveAs(SR_PLOT_DIR + "/m" + out_label + "_auto.C")
-            c1.SaveAs(SR_PLOT_DIR + "/" + out_label + "_auto.root")
+            _draw_analysis_mode(c1, category)
+            c1.SaveAs(SR_PLOT_DIR + "/" + prefix + out_label + "_auto.pdf")
+            c1.SaveAs(SR_PLOT_DIR + "/m" + prefix + out_label + "_auto.C")
+            c1.SaveAs(SR_PLOT_DIR + "/" + prefix + out_label + "_auto.root")
 
 
 ND_JET_LABELS = {
@@ -2264,13 +2272,160 @@ def PlotFRvsMZ1():
     data_file.Close()
 
 
+def _vbs_plot(path, obs, category, title, points, stack=(), line=None):
+    """Draw detached inputs without modifying any saved histogram."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    canvas = ROOT.TCanvas("vbs_distribution", title, 760, 680)
+    canvas.SetMargin(0.15, 0.05, 0.13, 0.07)
+    canvas.SetTicks(1, 1)
+    frame = points[0][0].Clone("vbs_frame")
+    frame.Reset()
+    frame.SetDirectory(0)
+    frame.SetStats(False)
+    frame.SetTitle("")
+    campaign.vbs_axis(frame, obs)
+    for axis in (frame.GetXaxis(), frame.GetYaxis()):
+        axis.SetTitleSize(0.047)
+        axis.SetLabelSize(0.042)
+    frame.GetYaxis().SetTitleOffset(1.4)
+    legend = ROOT.TLegend(0.47, 0.88 - 0.042 * (len(points) + len(stack) + bool(line)), 0.94, 0.89)
+    legend.SetFillStyle(0)
+    legend.SetBorderSize(0)
+    legend.SetTextFont(42)
+    legend.SetTextSize(0.029)
+    layers = []
+    for hist, label, color in stack:
+        hist.SetFillColor(TColor.GetColor(color))
+        hist.SetLineColor(ROOT.kBlack)
+        # Draw cumulative layers back to front, leaving the individual
+        # processes unchanged for the 3P1F overlay and the legend.
+        layer = hist.Clone("layer_" + str(len(layers)))
+        layer.SetDirectory(0)
+        if layers:
+            layer.Add(layers[-1])
+        layers.append(layer)
+    upper = layers[-1].GetMaximum() if stack else 0.
+    lower = 0.
+    for hist, label, color in points:
+        hist.SetMarkerStyle(20)
+        hist.SetMarkerColor(color)
+        hist.SetLineColor(color)
+        legend.AddEntry(hist, label, "LP")
+        for i in range(1, hist.GetNbinsX() + 1):
+            y, err = hist.GetBinContent(i), hist.GetBinError(i)
+            upper = max(upper, y + err)
+            lower = min(lower, y - err)
+    for hist, label, _ in reversed(stack):
+        legend.AddEntry(hist, label, "F")
+    if line:
+        hist, label = line
+        hist.SetLineColor(ROOT.kMagenta)
+        hist.SetLineWidth(2)
+        hist.SetFillStyle(0)
+        legend.AddEntry(hist, label, "L")
+        upper = max(upper, hist.GetMaximum())
+    frame.SetMinimum(1.1 * lower)
+    frame.SetMaximum((upper or 1.) * (1.65 if stack else 1.35))
+    frame.Draw("AXIS")
+    for layer in reversed(layers):
+        layer.Draw("HIST SAME")
+    if line:
+        line[0].Draw("HIST SAME")
+    for hist, _, _ in points:
+        hist.Draw("E1 SAME")
+    legend.Draw()
+    text = ROOT.TLatex()
+    text.SetNDC()
+    text.SetTextFont(42)
+    text.SetTextSize(0.032)
+    text.DrawLatex(0.15, 0.95, "#bf{CMS} #it{Preliminary}")
+    text.SetTextAlign(31)
+    text.DrawLatex(0.95, 0.95, campaign.LUMI_LABEL)
+    text.SetTextAlign(11)
+    text.DrawLatex(0.17, 0.88, category)
+    text.DrawLatex(0.17, 0.83, title)
+    canvas.RedrawAxis()
+    for ext in campaign.VBS_PLOT_FORMATS:
+        canvas.SaveAs(path + "." + ext)
+    canvas.Close()
+
+
+def plot_vbs_observables(observables, categories, channels, tags):
+    ROOT.gROOT.SetBatch(True)
+    processes = (("ZZ", "Z#gamma*, ZZ", "#99ccff"), ("WZ", "WZ", "#cc0099"),
+                 ("TT", "t#bar{t} + jets", "#996666"), ("DY50", "Z + jets", "#669966"))
+    with ExitStack() as files:
+        def read_file(path):
+            return files.enter_context(ROOT.TFile.Open(path, "READ"))
+
+        data = read_file(os.path.join(STAGE1_DIR, "Hist_Data_ptl3_Data.root"))
+        mc = {sample: read_file(os.path.join(STAGE1_DIR, f"Hist_MC_ptl3_{sample}.root"))
+              for sample, _, _ in processes}
+        final = read_file(os.path.join(STAGE2_DIR, "final_numbers", "estimate_final_numbers.root"))
+        overlay = read_file(_resolve_estimate_file(_fr_sr_estimate_basenames(campaign.VBS_DEFAULT_FR)[0]))
+
+        def get(source, key):
+            obj = source.Get(key)
+            if not obj:
+                raise RuntimeError(f"Missing {key} in {source.GetName()}")
+            clone = obj.Clone(key + "_plot")
+            clone.SetDirectory(0)
+            return clone
+
+        for cat in categories:
+            for obs in observables:
+                base = campaign.category_prefix(cat) + "h1D_" + obs + "_"
+                for channel in channels:
+                    suffix = "" if channel == "all" else "_" + channel
+                    label = channel.replace("mu", "#mu")
+                    for region in ("2P2F", "3P1F"):
+                        key = base + region + suffix
+                        stack = [(get(mc[sample], key), title, color) for sample, title, color in processes]
+                        line = None
+                        if region == "3P1F":
+                            pred = get(overlay, base + "Add_2P2F" + suffix)
+                            pred.Add(stack[0][0])
+                            pred.Add(stack[1][0])
+                            line = (pred, "ZZ + WZ + 2P2F (" + campaign.VBS_DEFAULT_FR + " FR)")
+                        path = os.path.join(CR_PLOT_DIR, cat, channel, obs + "_" + region)
+                        _vbs_plot(path, obs, cat, region + " " + label,
+                                  [(get(data, key), "Data", ROOT.kBlack)], stack, line)
+                    for tag in tags:
+                        def estimate(component):
+                            return get(final, campaign.zx_key(cat, obs, component, channel, tag))
+                        path = os.path.join(SR_PLOT_DIR, cat, tag, channel, obs)
+                        title = label + ", " + (FR_SR_METHOD_LABELS[tag] or "inclusive FR")
+                        total = estimate("tot")
+                        _vbs_plot(path + "_total", obs, cat, title, [(total, "Z+X estimate", ROOT.kRed)])
+                        _vbs_plot(path + "_inputs", obs, cat, title,
+                                  [(estimate("3P1F_ZZsub"), "3P1F - ZZ", ROOT.kOrange + 7),
+                                   (estimate("2P2F"), "2P2F", ROOT.kAzure + 1)])
+                        if cat == campaign.VBS_CATEGORIES[0]:
+                            key = base + "4P" + suffix
+                            _vbs_plot(path + "_4P", obs, cat, "4P " + title,
+                                      [(get(data, key), "Data", ROOT.kBlack)],
+                                      [(get(mc["ZZ"], key), "ZZ", "#4E79A7"),
+                                       (total, "Z+X", "#E15759")])
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Draw Z+X analysis plots")
     parser.add_argument(
         "--var", choices=("all", "ptl3", "mZ1", "mEt", "mEtZWindow", "ptl3wide"), default="all",
         help="Draw only this variable; mZ1/mEt do not read stage-2 outputs",
     )
+    if VBS:
+        parser.add_argument("--observables", nargs="+", choices=tuple(campaign.VBS_OBSERVABLES),
+                            help="Draw only these additional four-lepton spectra")
+        parser.add_argument("--categories", nargs="+", choices=campaign.VBS_CATEGORIES,
+                            default=campaign.VBS_CATEGORIES)
+        parser.add_argument("--channels", nargs="+", choices=("all", *campaign.VBS_CHANNELS),
+                            default=campaign.VBS_PLOT_CHANNELS)
+        parser.add_argument("--fr-tags", nargs="+", choices=campaign.VBS_FR_TAGS,
+                            default=[campaign.VBS_DEFAULT_FR], help="FRs for the new SR plots")
     args = parser.parse_args()
+    if VBS and args.observables and args.var not in ("all", "ptl3"):
+        parser.error("Four-lepton observables use --var ptl3")
 
     for output_dir in (
         CR_PLOT_DIR,
@@ -2285,13 +2440,21 @@ if __name__ == "__main__":
 
     os.chdir(STAGE1_DIR)
 
+    if VBS and args.var in ("all", "ptl3"):
+        plot_vbs_observables(args.observables or campaign.VBS_OBSERVABLES,
+                             args.categories, args.channels, args.fr_tags)
+        if args.observables:
+            raise SystemExit(0)
+
     if args.var in ("all", "ptl3"):
-        CRPlot()
-        CRMatchPlot()
-        for sample in ("WZ", "DY50", "TT", "ZZ"):
-            CRMatchPlot(sample)
-        SRInputPlot()
-        SRTotalPlot()
+        for category in campaign.VBS_CATEGORIES if VBS else (None,):
+            CRPlot(category)
+            CRMatchPlot(category=category)
+            for sample in ("WZ", "DY50", "TT", "ZZ"):
+                CRMatchPlot(sample, category)
+            SRInputPlot(category)
+            SRTotalPlot(category)
+        # Keep observed 4P data blinded in VBSloose and VBStight.
         SRPlot()
         SRMatchPlot()
         PlotFRvsPtl3()

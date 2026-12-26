@@ -10,14 +10,14 @@ from MC_composition import PartOrigin, PartOriginFromFlav
 
 # Select one or both years. Each enabled year gets its own EOS archive,
 # FR measurement, Condor submission and plots. Add 2022 only once validated.
-RUN_2023 = True
-RUN_2024 = False
+RUN_2023 = False
+RUN_2024 = True
 
 INPUT_2023 = "/eos/cms/store/group/phys_higgs/cmshzz4l/cjlst/HIG-26-STXS/261219_MuMVA"
 INPUT_2024 = "/eos/cms/store/group/phys_higgs/cmshzz4l/cjlst/HIG-26-STXS/261127_MuMVA"
 
 # Integrated luminosity in pb^-1. CJLST 5171bc40, samplesNano_2023_Data.csv,
-# line 2: Run C = 17.794/fb and Run D = 9.451/fb. 
+# line 2: Run C = 17.794/fb and Run D = 9.451/fb. Total for 2023 = 27.245 fb^-1.
 LUMI_2023 = {"2023preBPix": 17794, "2023postBPix": 9451}
 LUMI_2024 = {"2024": 109820}
 
@@ -96,14 +96,10 @@ ELECTRON_ETA_BOUNDARY = 1.479
 
 # VBS mode
 # ----------------------------------------------------------------------------
-# When VBS is True, the CR composition fills (2P2F/3P1F/4P m4l histograms) are
-# additionally gated by the ZZjj-inclusive VBS selection (on-shell Zs, m4l>180,
-# and two tagging jets with mjj>100). The 2P2F/3P1F classification is left
-# untouched. IMPORTANT: the fake-rate measurement itself (the Z+1l block) is
-# NOT gated, so the measured fake rates are identical to the nominal analysis.
+# Only the four-lepton CRs and SR use vbs_categories. Z+1L keeps its own jet cuts.
 # When VBS is True the m4l histograms are also re-booked to the VBS range.
 # Keep this flag in sync with the VBS flag in estimateZX.py.
-VBS = False
+VBS = True
 
 # VBS selection cut values (ZZjj inclusive, following the VBS analysis note).
 VBS_MZ_LOW = 60.0
@@ -111,10 +107,9 @@ VBS_MZ_HIGH = 120.0
 VBS_M4L_MIN = 180.0
 VBS_JET_PT_MIN = 30.0
 VBS_JET_ETA_MAX = 4.7
-VBS_JET_LEP_DR_MIN = 0.4
-VBS_MJJ_MIN = 100.0
+VBS_MJJ_MIN = 120.0
 VBS_NJET_MIN = 2
-# tight jet ID + tight lepton veto (jetId bitmask). Set to None to disable.
+# Z+1L only: tight jet ID + tight lepton veto.
 VBS_JET_ID = 6
 
 VBS_FR_JET_THRESHOLDS = [
@@ -198,49 +193,217 @@ def _cleaned_jet_indices(event):
             yield ij
 
 
-def _pass_vbs_jets(event, lep_etas, lep_phis):
-    """ZZjj-inclusive jet requirement for the VBS selection.
+def _vbs_jet_pt_min(abs_eta):
+    if 2.5 < abs_eta < 3.0 or (YEAR in (2022, 2023) and abs_eta >= 3.0):
+        return 50.0
+    return VBS_JET_PT_MIN
 
-    The new inclusive Jet_ZZMask supplies cleaning; our own jet kinematic and
-    ID cuts are applied before selecting the leading pair and requiring mjj.
-    """
-    cleaned = list(_cleaned_jet_indices(event))
-    if len(cleaned) < VBS_NJET_MIN:
-        return False
 
-    cleaned.sort(key=lambda ij: event.Jet_pt[ij], reverse=True)
+# The selections overlap. Preserve the existing unprefixed baseline ROOT keys.
+# Minimum dijet mass [GeV] and absolute eta separation, baseline first.
+VBS_CATEGORY_CUTS = {
+    "VBSincl": (VBS_MJJ_MIN, 0.0),
+    "VBSloose": (400.0, 2.4),
+    "VBStight": (1000.0, 2.4),
+}
+VBS_CATEGORIES = tuple(VBS_CATEGORY_CUTS)
+VBS_LEPTON_PT_MIN = (20., 10., 10., 5.)
+VBS_LEPTON_ETA_MAX = 2.5
+VBS_FR_TAGS = ("nominal", "ge1j", "ge2j")
+VBS_DEFAULT_FR = "ge2j"
+VBS_CHANNELS = ("4e", "4mu", "2e2mu", "2mu2e")
+VBS_PLOT_CHANNELS = ("all",)  # Add individual channels here or use --channels.
+VBS_PLOT_FORMATS = ("pdf", "png")
+
+
+def category_prefix(category):
+    return category + "_" if category and category != VBS_CATEGORIES[0] else ""
+
+
+def transfer_dir(base, tag, category):
+    # Preserve the historical inclusive transfer paths.
+    return os.path.join(base, tag, category) if category_prefix(category) else os.path.join(base, tag)
+
+
+def zx_key(category, observable, component, channel, tag):
+    suffix = "" if channel == "all" else "_" + channel
+    fr = "" if tag == "nominal" else "_" + tag
+    return f"{category_prefix(category)}h1D_{observable}_SR_{component}{suffix}{fr}"
+
+
+# Additional four-lepton observables, in the binning of nano2hists.py.
+# Keep the original m4l spectrum alongside the narrower ZZ_mass histogram.
+# 261127_MuMVA lacks the JJVBF_BKG and JJQCD_BKG MCFM probabilities
+# needed for MELA_EWK_log, MELA_QCD_log and ratio_EW_EWpQCD. The stored
+# KD and JHUGen signal probabilities cannot substitute for those inputs.
+# Defer nExtraLep (reference counts ZZ candidates via .size(), no agreed CR
+# equivalent) and dR_lep5_Jet{1,2} (the candidate has only four leptons).
+VBS_LEPTON_ROLES = ("Z1l1", "Z1l2", "Z2l1", "Z2l2")
+_VBS_RANKS = ("leading", "sublead", "third", "forth")
+VBS_OBSERVABLES = {
+    "ZZ_mass": (60, 0, 600), "ZZ_KD": (50, 0, 1),
+    "Z1_mass": (60, 60, 120), "Z2_mass": (60, 60, 120),
+    "FSLFO": (4, 0, 4), "nLeptons": (10, -1, 9),
+    "Lepton_pt": (60, 0, 300), "Lepton_eta": (120, -6, 6),
+    "nJets": (10, -0.5, 9.5), "nJetGood": (10, -0.5, 9.5),
+    "mj1j2": (60, 0, 1200), "absdetajj": (80, 0, 8),
+    "j1j2eta_product": (100, -10, 10),
+    "ZZ_Muon_minmvaLowPt": (40, -1, 1),
+    **{"ZZ_" + rank + "Lepton_pt": (60, 0, 300) for rank in _VBS_RANKS},
+    **{"absZZ_Lepton%d_eta" % i: (60, 0, 6) for i in range(4)},
+    **{role + "_pt": (60, 0, 600) for role in VBS_LEPTON_ROLES},
+    **{role + "_eta": (50, -2.5, 2.5) for role in VBS_LEPTON_ROLES},
+    **{role + "_phinorm": (50, -1, 1) for role in VBS_LEPTON_ROLES},
+    **{"ZZ_" + rank + "Mu_pt": (60, 0, 300) for rank in _VBS_RANKS[:2]},
+    **{"ZZ_" + rank + "Mu_eta": (48, -2.4, 2.4) for rank in _VBS_RANKS[:2]},
+    **{"j%d_pt" % j: (60, 0, 600) for j in (1, 2)},
+    **{"j%d_eta" % j: (120, -6, 6) for j in (1, 2)},
+    **{"absetaj%d" % j: (60, 0, 6) for j in (1, 2)},
+    **{"dR_lep%d_Jet%d" % (i, j): (50, 0, 5) for i in range(1, 5) for j in (1, 2)},
+}
+
+
+def same_axis(first, second):
+    # The four-lepton spectra all use uniform binning.
+    def axis(hist):
+        x = hist.GetXaxis()
+        return hist.GetNbinsX(), x.GetXmin(), x.GetXmax(), tuple(x.GetXbins())
+    return axis(first) == axis(second)
+
+
+def vbs_axis(hist, obs):
+    labels = {
+        "ZZ_mass": "m_{4l} [GeV]", "m4l": "m_{4l} [GeV]", "ZZ_KD": "KD",
+        "Z1_mass": "m_{Z1} [GeV]", "Z2_mass": "m_{Z2} [GeV]",
+        "mj1j2": "m_{jj} [GeV]", "absdetajj": "|#Delta#eta_{jj}|",
+        "j1j2eta_product": "#eta_{j1} #eta_{j2}", "FSLFO": "Final state",
+        "nJets": "Cleaned jets (p_{T} > 30 GeV)", "nJetGood": "Selected jets",
+        "nLeptons": "Reconstructed leptons", "ZZ_Muon_minmvaLowPt": "Minimum muon LowPtMVA",
+    }
+    axis = hist.GetXaxis()
+    if obs == "FSLFO":
+        for i, ch in enumerate(VBS_CHANNELS, 1):
+            axis.SetBinLabel(i, ch.replace("mu", "#mu"))
+    title = labels.get(obs, obs.replace("ZZ_", "").replace("_", " "))
+    if obs.endswith("_pt"):
+        title = title[:-3] + " p_{T} [GeV]"
+    elif obs.endswith("_phinorm"):
+        title = title[:-8] + " #phi/#pi"
+    elif obs.startswith("dR_"):
+        title = "#DeltaR " + title[3:]
+    elif obs.startswith("absetaj"):
+        title = "|#eta_{j%s}|" % obs[-1]
+    elif obs.startswith("absZZ_"):
+        title = "|#eta|, candidate lepton %d" % (int(obs.split("_")[1][-1]) + 1)
+    elif obs.endswith("_eta"):
+        title = title[:-4] + " #eta"
+    axis.SetTitle(title)
+    hist.GetYaxis().SetTitle("Leptons / bin" if obs in ("Lepton_pt", "Lepton_eta") else "Events / bin")
+
+
+def _vbs_jet_categories(event, values=None, leptons=()):
+    # Keep the first two surviving jets in NanoAOD order, as in nano2hists.
+    # Apply the eta acceptance to this pair before considering any other jets.
     jets = []
-    for ij in cleaned[:2]:
-        jet = ROOT.TLorentzVector()
-        jet.SetPtEtaPhiM(event.Jet_pt[ij], event.Jet_eta[ij], event.Jet_phi[ij], event.Jet_mass[ij])
-        jets.append(jet)
-    mjj = (jets[0] + jets[1]).M()
-    return mjj > VBS_MJJ_MIN
+    n_good = 0
+    for i in range(event.nJet):
+        if event.Jet_ZZMask[i] != 0:
+            continue
+        eta = event.Jet_eta[i]
+        if event.Jet_pt[i] <= _vbs_jet_pt_min(abs(eta)):
+            continue
+        n_good += 1
+        if n_good > VBS_NJET_MIN:
+            continue
+        if abs(eta) >= VBS_JET_ETA_MAX:
+            return ()
+        jets.append(ROOT.Math.PtEtaPhiMVector(
+            event.Jet_pt[i], eta, event.Jet_phi[i], event.Jet_mass[i]))
+        if values is None and len(jets) == VBS_NJET_MIN:
+            break
+    if len(jets) < VBS_NJET_MIN:
+        return ()
+    j1, j2 = jets
+    mjj = (j1 + j2).M()
+    if j1.Eta() * j2.Eta() >= 0:
+        return ()
+    if values is not None:
+        values.update(nJets=event.nCleanedJetsPt30, nJetGood=n_good, mj1j2=mjj,
+                      absdetajj=abs(j1.Eta() - j2.Eta()), j1j2eta_product=j1.Eta() * j2.Eta())
+        for j, jet in enumerate(jets, 1):
+            values["j%d_pt" % j] = jet.Pt()
+            values["j%d_eta" % j] = jet.Eta()
+            values["absetaj%d" % j] = abs(jet.Eta())
+            for i, (_, eta, phi) in enumerate(leptons, 1):
+                # Match nano2hists' unwrapped phi subtraction for these plots only.
+                values["dR_lep%d_Jet%d" % (i, j)] = math.hypot(eta - jet.Eta(), phi - jet.Phi())
+    gap = abs(j1.Eta() - j2.Eta())
+    return tuple(cat for cat, (mass_min, gap_min) in VBS_CATEGORY_CUTS.items()
+                 if mjj > mass_min and gap > gap_min)
 
 
-def _pass_vbs_selection(event, zllIdx, lep_etas, lep_phis, m4l):
-    """Full ZZjj-inclusive VBS gate: on-shell Zs, m4l > 180, and tagging jets.
+def _vbs_lepton(event, idx):
+    # Dress once for cuts and plots. The FR lookup uses the original lepton.
+    pt, eta = event.Lepton_pt[idx], event.Lepton_eta[idx]
+    fsr = (event.Electron_fsrPhotonIdx[idx] if idx < event.nElectron
+           else event.Muon_fsrPhotonIdx[idx - event.nElectron])
+    if fsr < 0:
+        return pt, eta, event.Lepton_phi[idx]
+    lep = ROOT.Math.RhoEtaPhiVector(pt, eta, event.Lepton_phi[idx])
+    lep += ROOT.Math.RhoEtaPhiVector(event.FsrPhoton_pt[fsr], event.FsrPhoton_eta[fsr],
+                                      event.FsrPhoton_phi[fsr])
+    return lep.Rho(), lep.Eta(), lep.Phi()
 
-    Applied on top of the existing 2P2F/3P1F CR composition logic.
-    """
-    if not (VBS_MZ_LOW < event.ZLLCand_Z1mass[zllIdx] < VBS_MZ_HIGH):
-        return False
-    if not (VBS_MZ_LOW < event.ZLLCand_Z2mass[zllIdx] < VBS_MZ_HIGH):
-        return False
-    if not (m4l > VBS_M4L_MIN):
-        return False
-    return _pass_vbs_jets(event, lep_etas, lep_phis)
+
+def vbs_categories(event, lep_indices, m4l, mz1, mz2, values=None):
+    """Return all passing VBS selections for 2P2F, 3P1F and 4P candidates."""
+    # CJLST candidate masses already include associated FSR photons.
+    if not (m4l > VBS_M4L_MIN and VBS_MZ_LOW < mz1 < VBS_MZ_HIGH
+            and VBS_MZ_LOW < mz2 < VBS_MZ_HIGH):
+        return ()
+    leptons = [_vbs_lepton(event, idx) for idx in lep_indices]
+    if any(abs(lep[1]) >= VBS_LEPTON_ETA_MAX for lep in leptons):
+        return ()
+    # Rank only pT values, preserving Z pairing and the failing-lepton indices.
+    pts = sorted((lep[0] for lep in leptons), reverse=True)
+    if not all(pt > cut for pt, cut in zip(pts, VBS_LEPTON_PT_MIN)):
+        return ()
+    categories = _vbs_jet_categories(event, values, leptons)
+    if not categories or values is None:
+        return categories
+
+    values.update(ZZ_mass=m4l, Z1_mass=mz1, Z2_mass=mz2, nLeptons=event.nLepton)
+    ids = [event.Lepton_pdgId[idx] for idx in lep_indices]
+    values["FSLFO"] = VBS_CHANNELS.index(four_lepton_channel(ids))
+    for i, (pt, eta, phi) in enumerate(leptons):
+        role = VBS_LEPTON_ROLES[i]
+        values[role + "_pt"] = pt
+        values[role + "_eta"] = eta
+        values[role + "_phinorm"] = phi / math.pi
+        values["absZZ_Lepton%d_eta" % i] = abs(eta)
+        values["ZZ_" + _VBS_RANKS[i] + "Lepton_pt"] = pts[i]
+
+    # The reference uses the first two muons in candidate order.
+    muons = [i for i, pid in enumerate(ids) if abs(pid) == 13]
+    for i, rank in enumerate(_VBS_RANKS[:2]):
+        pt, eta = leptons[muons[i]][:2] if i < len(muons) else (-1., -100.)
+        values["ZZ_" + rank + "Mu_pt"] = pt
+        values["ZZ_" + rank + "Mu_eta"] = eta
+    values["ZZ_Muon_minmvaLowPt"] = min(
+        (event.Muon_mvaLowPt[lep_indices[i] - event.nElectron] for i in muons), default=1.)
+    # These two distributions count all reconstructed leptons, including extras.
+    all_leps = leptons + [_vbs_lepton(event, i) for i in range(event.nLepton) if i not in lep_indices]
+    values["Lepton_pt"] = tuple(lep[0] for lep in all_leps)
+    values["Lepton_eta"] = tuple(lep[1] for lep in all_leps)
+    return categories
 
 
-def _pass_vbs_selection_zzcand(event, zzIdx, lep_etas, lep_phis, m4l):
-    """VBS gate for the 4P signal region (bestCandIdx / ZZCand)."""
-    if not (VBS_MZ_LOW < event.ZZCand_Z1mass[zzIdx] < VBS_MZ_HIGH):
-        return False
-    if not (VBS_MZ_LOW < event.ZZCand_Z2mass[zzIdx] < VBS_MZ_HIGH):
-        return False
-    if not (m4l > VBS_M4L_MIN):
-        return False
-    return _pass_vbs_jets(event, lep_etas, lep_phis)
+def observable_entries(values):
+    for name, value in values.items():
+        if name != "m4l" and name not in VBS_OBSERVABLES:
+            continue
+        for entry in value if isinstance(value, tuple) else (value,):
+            yield name, entry
 
 
 def _n_failed_leptons(event, lep_Hindex):
@@ -254,19 +417,36 @@ def _n_failed_leptons(event, lep_Hindex):
     return n_failed
 
 
-def _fill_4p_m4l_histograms(h1D_m4l_4P, h1D_m4l_4P_4e, h1D_m4l_4P_4mu, h1D_m4l_4P_2e2mu, h1D_m4l_4P_2mu2e, m4l, weight, idL):
-    """Fill inclusive and flavor 4P m4l histograms."""
-    h1D_m4l_4P.Fill(m4l, weight)
-    pdg_sum = abs(idL[0]) + abs(idL[1]) + abs(idL[2]) + abs(idL[3])
-    if pdg_sum == 44:
-        h1D_m4l_4P_4e.Fill(m4l, weight)
-    elif pdg_sum == 52:
-        h1D_m4l_4P_4mu.Fill(m4l, weight)
-    elif pdg_sum == 48:
-        if abs(idL[2]) + abs(idL[3]) == 26:
-            h1D_m4l_4P_2e2mu.Fill(m4l, weight)
-        if abs(idL[2]) + abs(idL[3]) == 22:
-            h1D_m4l_4P_2mu2e.Fill(m4l, weight)
+def four_lepton_channel(idL):
+    total = abs(idL[0]) + abs(idL[1]) + abs(idL[2]) + abs(idL[3])
+    if total == 44:
+        return "4e"
+    if total == 52:
+        return "4mu"
+    if total == 48:
+        z2 = abs(idL[2]) + abs(idL[3])
+        if z2 == 26:
+            return "2e2mu"
+        if z2 == 22:
+            return "2mu2e"
+    return None
+
+
+def _fill_four_leptons(hists, categories, region, ids, is_data, event, indices, mass, weight, failed, values):
+    channel = four_lepton_channel(ids)
+    for category in categories:
+        prefix = category_prefix(category)
+        origins = [hists[prefix + key] for key in _CR_ORIGIN_KEYS]
+        for suffix in (("", "_" + channel) if channel else ("",)):
+            for name, value in observable_entries(values):
+                hists[prefix + "h1D_" + name + "_" + region + suffix].Fill(value, weight)
+            section = getattr(CRregion, "_" + region + suffix)
+            if failed:
+                _fill_cr_origins(origins, section, is_data, event, indices, mass, weight, failed)
+            else:
+                PartOriginFromFlav(is_data, event, indices, mass, weight,
+                                   origins[type_of_fake.Prom][section], origins[type_of_fake.Fake][section],
+                                   origins[type_of_fake.BDfake][section], origins[type_of_fake.Conv][section], False)
 
 
 def m4l_plot_config():
@@ -437,31 +617,32 @@ _ANALYZEZX_CR_SECTION = [
 ]
 _ANALYZEZX_FR_ORDER = ["EB_n", "EB_d", "EE_n", "EE_d", "MB_n", "MB_d", "ME_n", "ME_d"]
 
-_ANALYZEZX_SINGLE_KEYS = [
-    "h1D_FRel_EB",
-    "h1D_FRel_EE",
-    "h1D_FRmu_EB",
-    "h1D_FRmu_EE",
-    "h1D_FRel_EB_d",
-    "h1D_FRel_EE_d",
-    "h1D_FRmu_EB_d",
-    "h1D_FRmu_EE_d",
-    "h1D_m4l_2P2F",
-    "h1D_m4l_3P1F",
-    "h1D_m4l_4P",
-    "h1D_m4l_2P2F_2e2mu",
-    "h1D_m4l_3P1F_2e2mu",
-    "h1D_m4l_2P2F_2mu2e",
-    "h1D_m4l_3P1F_2mu2e",
-    "h1D_m4l_2P2F_4e",
-    "h1D_m4l_3P1F_4e",
-    "h1D_m4l_2P2F_4mu",
-    "h1D_m4l_3P1F_4mu",
-    "h1D_m4l_4P_2e2mu",
-    "h1D_m4l_4P_4e",
-    "h1D_m4l_4P_4mu",
-    "h1D_m4l_4P_2mu2e",
-]
+_MASS_KEYS = ["h1D_m4l_" + region + suffix
+              for region in ("2P2F", "3P1F", "4P")
+              for suffix in ("", "_4e", "_4mu", "_2e2mu", "_2mu2e")]
+_CR_ORIGIN_KEYS = ("CR_Prom", "CR_Fake", "CR_Conv", "CR_BDfake")
+
+
+def _mass_prefixes(var_name):
+    return tuple(map(category_prefix, VBS_CATEGORIES)) if VBS and var_name == "ptl3" else ("",)
+
+
+def _four_lepton_specs(var_name):
+    cfg = _cr_plot_config(var_name)
+    axes = {"m4l": (cfg["nbins"], cfg["xmin"], cfg["xmax"])}
+    if VBS and var_name == "ptl3":
+        axes.update(VBS_OBSERVABLES)
+    for prefix in _mass_prefixes(var_name):
+        for name, bins in axes.items():
+            for key in _MASS_KEYS:
+                yield prefix + key.replace("m4l", name), bins
+
+
+def _mass_keys(var_name):
+    return [key for key, _ in _four_lepton_specs(var_name)]
+
+
+_ANALYZEZX_SINGLE_KEYS = list(_FR_RAW_KEYS)
 _ANALYZEZX_JET_FR_KEYS = [
     "%s_%s" % (key, tag)
     for tag, _min_jets in VBS_FR_JET_THRESHOLDS
@@ -493,17 +674,10 @@ _ANALYZEZX_PTL3_JET_KEYS = [
     if key.endswith(("_eq0j", "_eq1j"))
 ]
 
-_ANALYZEZX_LIST_KEYS = [
-    "CR_Prom",
-    "CR_Fake",
-    "CR_Conv",
-    "CR_BDfake",
-    "Hist_conv",
-    "Hist_prompt",
-    "Hist_fakes",
-    "Hist_BDfakes",
-]
-
+def _list_keys(var_name):
+    return [prefix + key for prefix in _mass_prefixes(var_name) for key in _CR_ORIGIN_KEYS] + [
+        "Hist_conv", "Hist_prompt", "Hist_fakes", "Hist_BDfakes",
+    ]
 
 
 def setCavasAndStyles(canvasName, c, stat):
@@ -644,7 +818,7 @@ def _detach_histogram(hist):
 
 
 def _analyzeZX_list_length(list_key):
-    if list_key.startswith("CR_"):
+    if not list_key.startswith("Hist_"):
         return len(_ANALYZEZX_CR_SECTION)
     return barrel_endcap_region.ME_d + 1
 
@@ -675,25 +849,7 @@ def _pack_analyzeZX_histograms(
     h1D_FRel_EE_d,
     h1D_FRmu_EB_d,
     h1D_FRmu_EE_d,
-    h1D_m4l_2P2F,
-    h1D_m4l_3P1F,
-    h1D_m4l_4P,
-    h1D_m4l_2P2F_2e2mu,
-    h1D_m4l_3P1F_2e2mu,
-    h1D_m4l_2P2F_2mu2e,
-    h1D_m4l_3P1F_2mu2e,
-    h1D_m4l_2P2F_4e,
-    h1D_m4l_3P1F_4e,
-    h1D_m4l_2P2F_4mu,
-    h1D_m4l_3P1F_4mu,
-    h1D_m4l_4P_2e2mu,
-    h1D_m4l_4P_4e,
-    h1D_m4l_4P_4mu,
-    h1D_m4l_4P_2mu2e,
-    CR_Prom,
-    CR_Fake,
-    CR_Conv,
-    CR_BDfake,
+    four_lepton_hists,
     Hist_conv,
     Hist_prompt,
     Hist_fakes,
@@ -710,25 +866,7 @@ def _pack_analyzeZX_histograms(
         "h1D_FRel_EE_d": _detach_histogram(h1D_FRel_EE_d),
         "h1D_FRmu_EB_d": _detach_histogram(h1D_FRmu_EB_d),
         "h1D_FRmu_EE_d": _detach_histogram(h1D_FRmu_EE_d),
-        "h1D_m4l_2P2F": _detach_histogram(h1D_m4l_2P2F),
-        "h1D_m4l_3P1F": _detach_histogram(h1D_m4l_3P1F),
-        "h1D_m4l_4P": _detach_histogram(h1D_m4l_4P),
-        "h1D_m4l_2P2F_2e2mu": _detach_histogram(h1D_m4l_2P2F_2e2mu),
-        "h1D_m4l_3P1F_2e2mu": _detach_histogram(h1D_m4l_3P1F_2e2mu),
-        "h1D_m4l_2P2F_2mu2e": _detach_histogram(h1D_m4l_2P2F_2mu2e),
-        "h1D_m4l_3P1F_2mu2e": _detach_histogram(h1D_m4l_3P1F_2mu2e),
-        "h1D_m4l_2P2F_4e": _detach_histogram(h1D_m4l_2P2F_4e),
-        "h1D_m4l_3P1F_4e": _detach_histogram(h1D_m4l_3P1F_4e),
-        "h1D_m4l_2P2F_4mu": _detach_histogram(h1D_m4l_2P2F_4mu),
-        "h1D_m4l_3P1F_4mu": _detach_histogram(h1D_m4l_3P1F_4mu),
-        "h1D_m4l_4P_2e2mu": _detach_histogram(h1D_m4l_4P_2e2mu),
-        "h1D_m4l_4P_4e": _detach_histogram(h1D_m4l_4P_4e),
-        "h1D_m4l_4P_4mu": _detach_histogram(h1D_m4l_4P_4mu),
-        "h1D_m4l_4P_2mu2e": _detach_histogram(h1D_m4l_4P_2mu2e),
-        "CR_Prom": [_detach_histogram(h) for h in CR_Prom],
-        "CR_Fake": [_detach_histogram(h) for h in CR_Fake],
-        "CR_Conv": [_detach_histogram(h) for h in CR_Conv],
-        "CR_BDfake": [_detach_histogram(h) for h in CR_BDfake],
+        **four_lepton_hists,
         "Hist_conv": [_detach_histogram(h) for h in Hist_conv],
         "Hist_prompt": [_detach_histogram(h) for h in Hist_prompt],
         "Hist_fakes": [_detach_histogram(h) for h in Hist_fakes],
@@ -742,16 +880,14 @@ def _pack_analyzeZX_histograms(
 
 
 def _merge_analyzeZX_histograms(accumulated, chunk_hists):
-    for key in _ANALYZEZX_SINGLE_KEYS:
-        accumulated[key].Add(chunk_hists[key])
-
-    for key in _ANALYZEZX_MZ1_JET_KEYS:
-        if key in accumulated:
-            accumulated[key].Add(chunk_hists[key])
-
-    for list_key in _ANALYZEZX_LIST_KEYS:
-        for i in range(len(accumulated[list_key])):
-            accumulated[list_key][i].Add(chunk_hists[list_key][i])
+    if accumulated.keys() != chunk_hists.keys():
+        raise RuntimeError("Incompatible Stage 1 histogram sets")
+    for key, target in accumulated.items():
+        if isinstance(target, list):
+            for i, hist in enumerate(target):
+                hist.Add(chunk_hists[key][i])
+        else:
+            target.Add(chunk_hists[key])
 
 
 def _is_data_nickname(Nickname):
@@ -785,7 +921,7 @@ def _write_analyzeZX_partial(hists, Nickname, varName, isData, out_dir, suffix):
     )
 
     main_file = ROOT.TFile(main_path, "RECREATE")
-    single_keys = _ANALYZEZX_SINGLE_KEYS
+    single_keys = _ANALYZEZX_SINGLE_KEYS + _mass_keys(varName)
     if varName in ("mZ1", "mEt", "mEtZWindow"):
         single_keys = single_keys + _ANALYZEZX_MZ1_JET_KEYS
     elif varName in ("ptl3", "ptl3wide"):
@@ -797,7 +933,7 @@ def _write_analyzeZX_partial(hists, Nickname, varName, isData, out_dir, suffix):
     main_file.Close()
 
     id_file = ROOT.TFile(id_path, "RECREATE")
-    for list_key in _ANALYZEZX_LIST_KEYS:
+    for list_key in _list_keys(varName):
         for i, hist in enumerate(hists[list_key]):
             hist.SetName("%s_%d" % (list_key, i))
             hist.Write()
@@ -816,7 +952,7 @@ def _read_analyzeZX_partial(main_path, varName="ptl3"):
     main_file = ROOT.TFile.Open(main_path, "READ")
     if main_file is None or main_file.IsZombie():
         raise RuntimeError("Cannot open partial Hist file: %s" % main_path)
-    single_keys = _ANALYZEZX_SINGLE_KEYS
+    single_keys = _ANALYZEZX_SINGLE_KEYS + _mass_keys(varName)
     if varName in ("mZ1", "mEt", "mEtZWindow"):
         single_keys = single_keys + _ANALYZEZX_MZ1_JET_KEYS
     elif varName in ("ptl3", "ptl3wide"):
@@ -832,7 +968,7 @@ def _read_analyzeZX_partial(main_path, varName="ptl3"):
     id_file = ROOT.TFile.Open(id_path, "READ")
     if id_file is None or id_file.IsZombie():
         raise RuntimeError("Cannot open partial Hist_ID file: %s" % id_path)
-    for list_key in _ANALYZEZX_LIST_KEYS:
+    for list_key in _list_keys(varName):
         hists[list_key] = []
         for i in range(_analyzeZX_list_length(list_key)):
             hist = _read_histogram_from_file(id_file, "%s_%d" % (list_key, i))
@@ -952,21 +1088,6 @@ def _write_analyzeZX_histograms(hists, Nickname, varName, isData, out_dir="."):
     h1D_FRel_EE_d = hists["h1D_FRel_EE_d"]
     h1D_FRmu_EB_d = hists["h1D_FRmu_EB_d"]
     h1D_FRmu_EE_d = hists["h1D_FRmu_EE_d"]
-    h1D_m4l_2P2F = hists["h1D_m4l_2P2F"]
-    h1D_m4l_3P1F = hists["h1D_m4l_3P1F"]
-    h1D_m4l_4P = hists["h1D_m4l_4P"]
-    h1D_m4l_2P2F_2e2mu = hists["h1D_m4l_2P2F_2e2mu"]
-    h1D_m4l_3P1F_2e2mu = hists["h1D_m4l_3P1F_2e2mu"]
-    h1D_m4l_2P2F_2mu2e = hists["h1D_m4l_2P2F_2mu2e"]
-    h1D_m4l_3P1F_2mu2e = hists["h1D_m4l_3P1F_2mu2e"]
-    h1D_m4l_2P2F_4e = hists["h1D_m4l_2P2F_4e"]
-    h1D_m4l_3P1F_4e = hists["h1D_m4l_3P1F_4e"]
-    h1D_m4l_2P2F_4mu = hists["h1D_m4l_2P2F_4mu"]
-    h1D_m4l_3P1F_4mu = hists["h1D_m4l_3P1F_4mu"]
-    CR_Prom = hists["CR_Prom"]
-    CR_Fake = hists["CR_Fake"]
-    CR_Conv = hists["CR_Conv"]
-    CR_BDfake = hists["CR_BDfake"]
     Hist_conv = hists["Hist_conv"]
     Hist_prompt = hists["Hist_prompt"]
     Hist_fakes = hists["Hist_fakes"]
@@ -1022,42 +1143,8 @@ def _write_analyzeZX_histograms(hists, Nickname, varName, isData, out_dir="."):
     h1D_FRmu_EE_n.SetName("Data_FRmu_EE")
     h1D_FRmu_EE_n.Write()
 
-    h1D_m4l_2P2F.SetName("h1D_m4l_2P2F")
-    h1D_m4l_2P2F.Write()
-    h1D_m4l_2P2F_2e2mu.SetName("h1D_m4l_2P2F_2e2mu")
-    h1D_m4l_2P2F_2e2mu.Write()
-    h1D_m4l_2P2F_2mu2e.SetName("h1D_m4l_2P2F_2mu2e")
-    h1D_m4l_2P2F_2mu2e.Write()
-    h1D_m4l_2P2F_4e.SetName("h1D_m4l_2P2F_4e")
-    h1D_m4l_2P2F_4e.Write()
-    h1D_m4l_2P2F_4mu.SetName("h1D_m4l_2P2F_4mu")
-    h1D_m4l_2P2F_4mu.Write()
-
-    h1D_m4l_3P1F.SetName("h1D_m4l_3P1F")
-    h1D_m4l_3P1F.Write()
-    h1D_m4l_3P1F_2e2mu.SetName("h1D_m4l_3P1F_2e2mu")
-    h1D_m4l_3P1F_2e2mu.Write()
-    h1D_m4l_3P1F_2mu2e.SetName("h1D_m4l_3P1F_2mu2e")
-    h1D_m4l_3P1F_2mu2e.Write()
-    h1D_m4l_3P1F_4e.SetName("h1D_m4l_3P1F_4e")
-    h1D_m4l_3P1F_4e.Write()
-    h1D_m4l_3P1F_4mu.SetName("h1D_m4l_3P1F_4mu")
-    h1D_m4l_3P1F_4mu.Write()
-
-    h1D_m4l_4P.SetName("h1D_m4l_4P")
-    h1D_m4l_4P.Write()
-    h1D_m4l_4P_2e2mu = hists["h1D_m4l_4P_2e2mu"]
-    h1D_m4l_4P_2e2mu.SetName("h1D_m4l_4P_2e2mu")
-    h1D_m4l_4P_2e2mu.Write()
-    h1D_m4l_4P_4e = hists["h1D_m4l_4P_4e"]
-    h1D_m4l_4P_4e.SetName("h1D_m4l_4P_4e")
-    h1D_m4l_4P_4e.Write()
-    h1D_m4l_4P_4mu = hists["h1D_m4l_4P_4mu"]
-    h1D_m4l_4P_4mu.SetName("h1D_m4l_4P_4mu")
-    h1D_m4l_4P_4mu.Write()
-    h1D_m4l_4P_2mu2e = hists["h1D_m4l_4P_2mu2e"]
-    h1D_m4l_4P_2mu2e.SetName("h1D_m4l_4P_2mu2e")
-    h1D_m4l_4P_2mu2e.Write()
+    for key in _mass_keys(varName):
+        hists[key].Write(key)
 
     SaveRootFile.Close()
 
@@ -1076,16 +1163,10 @@ def _write_analyzeZX_histograms(hists, Nickname, varName, isData, out_dir="."):
         "RECREATE",
     )
 
-    for count in range(len(_ANALYZEZX_CR_SECTION)):
-        section = _ANALYZEZX_CR_SECTION[count]
-        CR_Prom[count].SetName("h1D_m4l_Prom_" + section)
-        CR_Prom[count].Write()
-        CR_Fake[count].SetName("h1D_m4l_Fake_" + section)
-        CR_Fake[count].Write()
-        CR_Conv[count].SetName("h1D_m4l_Conv_" + section)
-        CR_Conv[count].Write()
-        CR_BDfake[count].SetName("h1D_m4l_BDfake_" + section)
-        CR_BDfake[count].Write()
+    for prefix in _mass_prefixes(varName):
+        for key in _CR_ORIGIN_KEYS:
+            for section, hist in zip(_ANALYZEZX_CR_SECTION, hists[prefix + key]):
+                hist.Write(prefix + "h1D_m4l_" + key[3:] + "_" + section)
 
     for count in range(barrel_endcap_region.ME_d + 1):
         region = _ANALYZEZX_FR_ORDER[count]
@@ -1229,7 +1310,12 @@ _CR_BRANCHES = (
     "ZLLCand_Z1l1Idx", "ZLLCand_Z1l2Idx", "ZLLCand_Z2l1Idx", "ZLLCand_Z2l2Idx",
 )
 _JET_BRANCHES = ("nJet", "Jet_pt", "Jet_eta", "Jet_jetId", "Jet_ZZMask")
-_VBS_BRANCHES = ("Jet_phi", "Jet_mass", "ZLLCand_Z1mass", "ZLLCand_Z2mass")
+VBS_CR_BRANCHES = (
+    "ZLLCand_Z1mass", "ZLLCand_Z2mass", "nFsrPhoton",
+    "ZLLCand_KD", "Muon_mvaLowPt", "nCleanedJetsPt30",
+    "Electron_fsrPhotonIdx", "Muon_fsrPhotonIdx",
+    "FsrPhoton_pt", "FsrPhoton_eta", "FsrPhoton_phi",
+)
 
 
 def configure_range_reads(tree, entry_range, is_data, vbs, stage1_var=None):
@@ -1241,8 +1327,10 @@ def configure_range_reads(tree, entry_range, is_data, vbs, stage1_var=None):
         branches += _CR_BRANCHES
     if vbs or stage1_var is not None:
         branches += _JET_BRANCHES
-    if vbs:
-        branches += _VBS_BRANCHES
+    if vbs and stage1_var in (None, "ptl3"):
+        branches += ("Jet_phi", "Jet_mass") + VBS_CR_BRANCHES
+        if stage1_var == "ptl3":
+            branches += ("ZZCand_Z1mass", "ZZCand_Z2mass", "ZZCand_KD")
     if stage1_var is not None:
         branches += ("bestZIdx", "ZLCand_lepIdx", "nZCand", "ZCand_l1Idx", "ZCand_l2Idx")
         if not is_data:
@@ -1254,8 +1342,6 @@ def configure_range_reads(tree, entry_range, is_data, vbs, stage1_var=None):
                 "bestCandIdx", "nZZCand", "ZZCand_mass", "ZZCand_Z1l1Idx",
                 "ZZCand_Z1l2Idx", "ZZCand_Z2l1Idx", "ZZCand_Z2l2Idx",
             )
-            if vbs:
-                branches += ("ZZCand_Z1mass", "ZZCand_Z2mass")
 
     tree.SetBranchStatus("*", 0)
     tree.SetCacheSize(32 * 1024 * 1024)
@@ -1388,50 +1474,19 @@ def analyzeZX(
     CR_var_plotLow = cr_cfg["xmin"]
     CR_var_nBins = cr_cfg["nbins"]
 
-   # define CR histograms
-    h1D_m4l_2P2F = ROOT.TH1D("h1D_m4l_2P2F","h1D_m4l_2P2F",CR_var_nBins, CR_var_plotLow, CR_var_plotHigh) 
-    h1D_m4l_2P2F.Sumw2()
-    h1D_m4l_3P1F = ROOT.TH1D("h1D_m4l_3P1F","h1D_m4l_3P1F",CR_var_nBins, CR_var_plotLow, CR_var_plotHigh) 
-    h1D_m4l_3P1F.Sumw2()
-    h1D_m4l_4P   = ROOT.TH1D("h1D_m4l_4P","h1D_m4l_4P",CR_var_nBins, CR_var_plotLow, CR_var_plotHigh) 
-    h1D_m4l_4P.Sumw2()
-    
-    # define CR histograms
-    h1D_m4l_2P2F_2e2mu = ROOT.TH1D("h1D_m4l_2P2F_2e2mu","h1D_m4l_2P2F_2e2mu",CR_var_nBins, CR_var_plotLow, CR_var_plotHigh) 
-    h1D_m4l_2P2F_2e2mu.Sumw2()
-    h1D_m4l_3P1F_2e2mu = ROOT.TH1D("h1D_m4l_3P1F_2e2mu","h1D_m4l_3P1F_2e2mu",CR_var_nBins, CR_var_plotLow, CR_var_plotHigh) 
-    h1D_m4l_3P1F_2e2mu.Sumw2()
-    h1D_m4l_4P_2e2mu   = ROOT.TH1D("h1D_m4l_4P_2e2mu","h1D_m4l_4P_2e2mu",CR_var_nBins, CR_var_plotLow, CR_var_plotHigh) 
-    h1D_m4l_4P_2e2mu.Sumw2()
-    
-    # define CR histograms
-    h1D_m4l_2P2F_2mu2e = ROOT.TH1D("h1D_m4l_2P2F_2mu2e","h1D_m4l_2P2F_2mu2e",CR_var_nBins, CR_var_plotLow, CR_var_plotHigh) 
-    h1D_m4l_2P2F_2mu2e.Sumw2()
-    h1D_m4l_3P1F_2mu2e = ROOT.TH1D("h1D_m4l_3P1F_2mu2e","h1D_m4l_3P1F_2mu2e",CR_var_nBins, CR_var_plotLow, CR_var_plotHigh) 
-    h1D_m4l_3P1F_2mu2e.Sumw2()
-    h1D_m4l_4P_2mu2e   = ROOT.TH1D("h1D_m4l_4P_2mu2e","h1D_m4l_4P_2mu2e",CR_var_nBins, CR_var_plotLow, CR_var_plotHigh) 
-    h1D_m4l_4P_2mu2e.Sumw2()
-    
-    # define CR histograms
-    h1D_m4l_2P2F_4e = ROOT.TH1D("h1D_m4l_2P2F_4e","h1D_m4l_2P2F_4e",CR_var_nBins, CR_var_plotLow, CR_var_plotHigh) 
-    h1D_m4l_2P2F_4e.Sumw2()
-    h1D_m4l_3P1F_4e = ROOT.TH1D("h1D_m4l_3P1F_4e","h1D_m4l_3P1F_4e",CR_var_nBins, CR_var_plotLow, CR_var_plotHigh) 
-    h1D_m4l_3P1F_4e.Sumw2()
-    h1D_m4l_4P_4e   = ROOT.TH1D("h1D_m4l_4P_4e","h1D_m4l_4P_4e",CR_var_nBins, CR_var_plotLow, CR_var_plotHigh) 
-    h1D_m4l_4P_4e.Sumw2()
-    
-    # define CR histograms
-    h1D_m4l_2P2F_4mu = ROOT.TH1D("h1D_m4l_2P2F_4mu","h1D_m4l_2P2F_4mu",CR_var_nBins, CR_var_plotLow, CR_var_plotHigh) 
-    h1D_m4l_2P2F_4mu.Sumw2()
-    h1D_m4l_3P1F_4mu = ROOT.TH1D("h1D_m4l_3P1F_4mu","h1D_m4l_3P1F_4mu",CR_var_nBins, CR_var_plotLow, CR_var_plotHigh) 
-    h1D_m4l_3P1F_4mu.Sumw2()
-    h1D_m4l_4P_4mu   = ROOT.TH1D("h1D_m4l_4P_4mu","h1D_m4l_4P_4mu",CR_var_nBins, CR_var_plotLow, CR_var_plotHigh) 
-    h1D_m4l_4P_4mu.Sumw2()
+    def book_mass(name, bins=(CR_var_nBins, CR_var_plotLow, CR_var_plotHigh)):
+        hist = ROOT.TH1D(name, name, *bins)
+        hist.Sumw2()
+        hist.SetDirectory(0)
+        return hist
 
-
-
-
-
+    four_lepton_hists = {key: book_mass(key, bins) for key, bins in _four_lepton_specs(varName)}
+    for prefix in _mass_prefixes(varName):
+        for key in _CR_ORIGIN_KEYS:
+            four_lepton_hists[prefix + key] = [
+                book_mass(prefix + "h1D_m4l_" + key[3:] + "_" + section)
+                for section in _ANALYZEZX_CR_SECTION
+            ]
 
     isData = ("Data" in Nickname)
     iEvt = -1
@@ -1441,36 +1496,6 @@ def analyzeZX(
     # Begin: Define histograms for uncertainty studies (separating fakes per type of fake) 
 
     order = ["EB_n","EB_d","EE_n","EE_d","MB_n","MB_d","ME_n","ME_d"]
-    CRSection = _ANALYZEZX_CR_SECTION
-
-    ID ={"Prom","Fake","Conv","BDfake"};
-
-    ## Define CR histograms for Prompt/Fake/Converson and BDfakes    
-    CR = [] 
-    CR_Prom = []
-    CR_Fake = []
-    CR_Conv = []
-    CR_BDfake = []
-
-    for count in range(len(CRSection)):     
-    
-        CR_Prom.append(ROOT.TH1D("h1D_m4l_Prom_"+CRSection[count],"h1D_m4l_Prom_"+CRSection[count],CR_var_nBins, CR_var_plotLow, CR_var_plotHigh))
-        CR_Prom[count].Sumw2()
-
-        CR_Fake.append(ROOT.TH1D("h1D_m4l_Fake_"+CRSection[count],"h1D_m4l_Fake_"+CRSection[count],CR_var_nBins, CR_var_plotLow, CR_var_plotHigh))
-        CR_Fake[count].Sumw2()
-
-        CR_Conv.append(ROOT.TH1D("h1D_m4l_Conv_"+CRSection[count],"h1D_m4l_Conv_"+CRSection[count],CR_var_nBins, CR_var_plotLow, CR_var_plotHigh))
-        CR_Conv[count].Sumw2()
-
-        CR_BDfake.append(ROOT.TH1D("h1D_m4l_BDfake_"+CRSection[count],"h1D_m4l_BDfake_"+CRSection[count],CR_var_nBins, CR_var_plotLow, CR_var_plotHigh))
-        CR_BDfake[count].Sumw2()
-
-    CR.append(CR_Prom)
-    CR.append(CR_Fake)
-    CR.append(CR_Conv)
-    CR.append(CR_BDfake)
-
     ## Define numerator/denominator histograms for Prompt/Fake/Converson and BDfakes in Z+1l region   
 
     Hist_conv = []
@@ -1720,15 +1745,6 @@ def analyzeZX(
                     lep_tight.append(event.Lepton_ZZFullSel[lep_Hindex[k]])
                     idL.append(event.Lepton_pdgId[lep_Hindex[k]])
 
-                lep_3 = ROOT.TLorentzVector()
-                lep_3.SetPtEtaPhiM(event.Lepton_pt[lep_Hindex[2]], event.Lepton_eta[lep_Hindex[2]], event.Lepton_phi[lep_Hindex[2]], event.Lepton_mass[lep_Hindex[2]])
-                lep_4 = ROOT.TLorentzVector()
-                lep_4.SetPtEtaPhiM(event.Lepton_pt[lep_Hindex[3]], event.Lepton_eta[lep_Hindex[3]], event.Lepton_phi[lep_Hindex[3]], event.Lepton_mass[lep_Hindex[3]])
-                lep_1 = ROOT.TLorentzVector()
-                lep_2 = ROOT.TLorentzVector()
-                lep_1.SetPtEtaPhiM(event.Lepton_pt[lep_Hindex[0]], event.Lepton_eta[lep_Hindex[0]], event.Lepton_phi[lep_Hindex[0]], event.Lepton_mass[lep_Hindex[0]])
-                lep_2.SetPtEtaPhiM(event.Lepton_pt[lep_Hindex[1]], event.Lepton_eta[lep_Hindex[1]], event.Lepton_phi[lep_Hindex[1]], event.Lepton_mass[lep_Hindex[1]])
-
                 nFailedLeptons3 = not (lep_tight[2] and abs(idL[2]) in (11, 13))
                 nFailedLeptons4 = not (lep_tight[3] and abs(idL[3]) in (11, 13))
                 # Do not assume that lepton 3 is the fake candidate: Z2 is
@@ -1743,47 +1759,17 @@ def analyzeZX(
                 ]
                 m4l = event.ZLLCand_mass[zllIdx]
 
+                values = {"m4l": m4l}
+                categories = vbs_categories(
+                    event, lep_Hindex, m4l, event.ZLLCand_Z1mass[zllIdx], event.ZLLCand_Z2mass[zllIdx], values
+                ) if VBS else (None,)
+                if VBS and categories:
+                    values["ZZ_KD"] = event.ZLLCand_KD[zllIdx]
+                if failed_z2_positions:
+                    region = "3P1F" if len(failed_z2_positions) == 1 else "2P2F"
+                    _fill_four_leptons(four_lepton_hists, categories, region, idL, isData,
+                                       event, lep_Hindex, m4l, weight, failed_z2_positions, values)
 
-                if VBS:
-                    etaL = [lep_1.Eta(), lep_2.Eta(), lep_3.Eta(), lep_4.Eta()]
-                    phiL = [lep_1.Phi(), lep_2.Phi(), lep_3.Phi(), lep_4.Phi()]
-                    if not _pass_vbs_selection(event, zllIdx, etaL, phiL, m4l):
-                        continue
-                        
-                if len(failed_z2_positions) == 1:
-                    h1D_m4l_3P1F.Fill(m4l, weight)
-                    _fill_cr_origins(CR, CRregion._3P1F, isData, event, lep_Hindex, m4l, weight, failed_z2_positions)
-                    if ((abs(idL[0])+abs(idL[1])+abs(idL[2])+abs(idL[3]))==44):
-                        _fill_cr_origins(CR, CRregion._3P1F_4e, isData, event, lep_Hindex, m4l, weight, failed_z2_positions)
-                        h1D_m4l_3P1F_4e.Fill(m4l, weight)
-                    if ((abs(idL[0])+abs(idL[1])+abs(idL[2])+abs(idL[3]))==52):
-                        _fill_cr_origins(CR, CRregion._3P1F_4mu, isData, event, lep_Hindex, m4l, weight, failed_z2_positions)
-                        h1D_m4l_3P1F_4mu.Fill(m4l, weight)
-                    if ((abs(idL[0])+abs(idL[1])+abs(idL[2])+abs(idL[3]))==48):
-                        if (abs(idL[2])+abs(idL[3])==22):
-                            h1D_m4l_3P1F_2mu2e.Fill(m4l, weight)
-                            _fill_cr_origins(CR, CRregion._3P1F_2mu2e, isData, event, lep_Hindex, m4l, weight, failed_z2_positions)
-                        if (abs(idL[2])+abs(idL[3])==26):
-                            h1D_m4l_3P1F_2e2mu.Fill(m4l, weight)
-                            _fill_cr_origins(CR, CRregion._3P1F_2e2mu, isData, event, lep_Hindex, m4l, weight, failed_z2_positions)
-
-                if len(failed_z2_positions) == 2:
-                    h1D_m4l_2P2F.Fill(m4l, weight)
-                    _fill_cr_origins(CR, CRregion._2P2F, isData, event, lep_Hindex, m4l, weight, failed_z2_positions)
-                    if ((abs(idL[0])+abs(idL[1])+abs(idL[2])+abs(idL[3]))==44):
-                        _fill_cr_origins(CR, CRregion._2P2F_4e, isData, event, lep_Hindex, m4l, weight, failed_z2_positions)
-                        h1D_m4l_2P2F_4e.Fill(m4l, weight)
-                    if ((abs(idL[0])+abs(idL[1])+abs(idL[2])+abs(idL[3]))==52):
-                        _fill_cr_origins(CR, CRregion._2P2F_4mu, isData, event, lep_Hindex, m4l, weight, failed_z2_positions)
-                        h1D_m4l_2P2F_4mu.Fill(m4l, weight)
-                    if ((abs(idL[0])+abs(idL[1])+abs(idL[2])+abs(idL[3]))==48):
-                        if (abs(idL[2])+abs(idL[3])==22):
-                            h1D_m4l_2P2F_2mu2e.Fill(m4l, weight)
-                            _fill_cr_origins(CR, CRregion._2P2F_2mu2e, isData, event, lep_Hindex, m4l, weight, failed_z2_positions)
-                        if (abs(idL[2])+abs(idL[3])==26):
-                            h1D_m4l_2P2F_2e2mu.Fill(m4l, weight)
-                            _fill_cr_origins(CR, CRregion._2P2F_2e2mu, isData, event, lep_Hindex, m4l, weight, failed_z2_positions)
-                
         elif varName == "ptl3" and event.bestCandIdx >= 0:
             # 4P signal region: full H4l candidates (not ZLL CR indices).
             zzIdx = event.bestCandIdx
@@ -1797,39 +1783,15 @@ def analyzeZX(
                 continue
 
             idL = [event.Lepton_pdgId[lep_Hindex[k]] for k in range(4)]
-            lep_etas = [event.Lepton_eta[lep_Hindex[k]] for k in range(4)]
-            lep_phis = [event.Lepton_phi[lep_Hindex[k]] for k in range(4)]
             m4l = event.ZZCand_mass[zzIdx]
-            fill_var = m4l
-
-            if VBS and not _pass_vbs_selection_zzcand(
-                event, zzIdx, lep_etas, lep_phis, m4l
-            ):
-                continue
-
-            _fill_4p_m4l_histograms(
-                h1D_m4l_4P,
-                h1D_m4l_4P_4e,
-                h1D_m4l_4P_4mu,
-                h1D_m4l_4P_2e2mu,
-                h1D_m4l_4P_2mu2e,
-                fill_var,
-                weight,
-                idL,
-            )
-            PartOriginFromFlav(isData, event, lep_Hindex, fill_var, weight, CR[type_of_fake.Prom][CRregion._4P], CR[type_of_fake.Fake][CRregion._4P], CR[type_of_fake.BDfake][CRregion._4P], CR[type_of_fake.Conv][CRregion._4P], False)
-            if ((abs(idL[0]) + abs(idL[1]) + abs(idL[2]) + abs(idL[3])) == 44):
-                PartOriginFromFlav(isData, event, lep_Hindex, fill_var, weight, CR[type_of_fake.Prom][CRregion._4P_4e], CR[type_of_fake.Fake][CRregion._4P_4e], CR[type_of_fake.BDfake][CRregion._4P_4e], CR[type_of_fake.Conv][CRregion._4P_4e], False)
-            if ((abs(idL[0]) + abs(idL[1]) + abs(idL[2]) + abs(idL[3])) == 52):
-                PartOriginFromFlav(isData, event, lep_Hindex, fill_var, weight, CR[type_of_fake.Prom][CRregion._4P_4mu], CR[type_of_fake.Fake][CRregion._4P_4mu], CR[type_of_fake.BDfake][CRregion._4P_4mu], CR[type_of_fake.Conv][CRregion._4P_4mu], False)
-            if ((abs(idL[0]) + abs(idL[1]) + abs(idL[2]) + abs(idL[3])) == 48):
-                if abs(idL[2]) + abs(idL[3]) == 26:
-                    PartOriginFromFlav(isData, event, lep_Hindex, fill_var, weight, CR[type_of_fake.Prom][CRregion._4P_2e2mu], CR[type_of_fake.Fake][CRregion._4P_2e2mu], CR[type_of_fake.BDfake][CRregion._4P_2e2mu], CR[type_of_fake.Conv][CRregion._4P_2e2mu], False)
-                if abs(idL[2]) + abs(idL[3]) == 22:
-                    PartOriginFromFlav(isData, event, lep_Hindex, fill_var, weight, CR[type_of_fake.Prom][CRregion._4P_2mu2e], CR[type_of_fake.Fake][CRregion._4P_2mu2e], CR[type_of_fake.BDfake][CRregion._4P_2mu2e], CR[type_of_fake.Conv][CRregion._4P_2mu2e], False)
-
-      
-
+            values = {"m4l": m4l}
+            categories = vbs_categories(
+                event, lep_Hindex, m4l, event.ZZCand_Z1mass[zzIdx], event.ZZCand_Z2mass[zzIdx], values
+            ) if VBS else (None,)
+            if VBS and categories:
+                values["ZZ_KD"] = event.ZZCand_KD[zzIdx]
+            _fill_four_leptons(four_lepton_hists, categories, "4P", idL, isData,
+                               event, lep_Hindex, m4l, weight, (), values)
 
     hists = _pack_analyzeZX_histograms(
         h1D_FRel_EB,
@@ -1840,25 +1802,7 @@ def analyzeZX(
         h1D_FRel_EE_d,
         h1D_FRmu_EB_d,
         h1D_FRmu_EE_d,
-        h1D_m4l_2P2F,
-        h1D_m4l_3P1F,
-        h1D_m4l_4P,
-        h1D_m4l_2P2F_2e2mu,
-        h1D_m4l_3P1F_2e2mu,
-        h1D_m4l_2P2F_2mu2e,
-        h1D_m4l_3P1F_2mu2e,
-        h1D_m4l_2P2F_4e,
-        h1D_m4l_3P1F_4e,
-        h1D_m4l_2P2F_4mu,
-        h1D_m4l_3P1F_4mu,
-        h1D_m4l_4P_2e2mu,
-        h1D_m4l_4P_4e,
-        h1D_m4l_4P_4mu,
-        h1D_m4l_4P_2mu2e,
-        CR_Prom,
-        CR_Fake,
-        CR_Conv,
-        CR_BDfake,
+        four_lepton_hists,
         Hist_conv,
         Hist_prompt,
         Hist_fakes,

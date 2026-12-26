@@ -1,4 +1,5 @@
-from analyzeZX import ELECTRON_ETA_BOUNDARY, mc_lumi
+from analyzeZX import VBS_OBSERVABLES, observable_entries
+from analyzeZX import ELECTRON_ETA_BOUNDARY, mc_lumi, vbs_categories, category_prefix, VBS_CATEGORIES, four_lepton_channel
 from analyzeZX import read_genEventSumw_from_events_tree, sum_genEventSumw_from_chunk_paths, iter_tree_entries, require_inclusive_jet_mask
 import glob
 import hashlib
@@ -11,33 +12,10 @@ import ROOT
 # ---------------------------------------------------------------------------
 # VBS mode
 # ---------------------------------------------------------------------------
-# When VBS is True, every CR/SR histogram fill is additionally gated by the
-# ZZjj-inclusive VBS selection:
-#   * on-shell Z bosons : 60 < mZ1, mZ2 < 120 GeV
-#   * four-lepton mass   : m4l > 180 GeV
-#   * >= 2 tagging jets  : pT > 30 GeV, |eta| < 4.7, cleaned by dR(l,j) > 0.4
-#                          against the four ZLL-candidate leptons, mjj > 100 GeV
-# The fake-rate measurement and the 2P2F/3P1F CR classification are NOT changed;
-# the VBS cuts are simply required on top of the existing logic.
-# Flip this single flag by hand: set it to True to run the VBS selection, False
-# for the nominal H->ZZ behaviour. Condor jobs import this same module from AFS,
-# so the value set here is exactly what the workers use (no env var needed).
+# Use the same four-lepton VBS baseline as Stage 1.
 # Keep this flag in sync with analyzeZX.py.
 # False selects the inclusive H->ZZ workflow and disables VBS jet/m4l cuts.
-VBS = False
-
-# VBS selection cut values (ZZjj inclusive, following the VBS analysis note).
-VBS_MZ_LOW = 60.0
-VBS_MZ_HIGH = 120.0
-VBS_M4L_MIN = 180.0
-VBS_JET_PT_MIN = 30.0
-VBS_JET_ETA_MAX = 4.7
-VBS_JET_LEP_DR_MIN = 0.4
-VBS_MJJ_MIN = 100.0
-VBS_NJET_MIN = 2
-# Require tight jet ID (jetId==6, i.e. tight + tightLepVeto) as used by the
-# ZZAnalysis jetFiller. Set to None to disable the jet-ID requirement.
-VBS_JET_ID = 6
+VBS = True
 
 
 def _detach_histogram(hist):
@@ -70,12 +48,29 @@ _ESTIMATE_SR_KEYS = [
 _CHANNELS = ("4e", "4mu", "2e2mu", "2mu2e")
 _SHIFT_KEYS = ["FRshift_%s_%s" % (cr, channel)
                for cr in ("2P2F", "3P1F") for channel in _CHANNELS]
-_STAGE2_KEYS = _ESTIMATE_SR_KEYS + _SHIFT_KEYS
+
+
+def _stage2_specs(keys):
+    cfg = _estimate_plot_config("ptl3")
+    axes = {"m4l": (cfg["nbins"], cfg["xmin"], cfg["xmax"])}
+    if VBS:
+        axes.update(VBS_OBSERVABLES)
+    for category in VBS_CATEGORIES if VBS else (None,):
+        for name, bins in axes.items():
+            for key in keys:
+                if key.startswith("FRshift_") and name != "m4l":
+                    key = name + "_" + key
+                yield category_prefix(category) + key.replace("m4l", name), bins
+
+
+def _category_keys(keys):
+    for key, _ in _stage2_specs(keys):
+        yield key
 
 
 def _merge_estimateZX_histograms(accumulated, chunk_hists):
-    for key in _STAGE2_KEYS:
-        if key in _SHIFT_KEYS and accumulated[key].GetTitle() != chunk_hists[key].GetTitle():
+    for key in _category_keys(_ESTIMATE_SR_KEYS + _SHIFT_KEYS):
+        if "FRshift_" in key and accumulated[key].GetTitle() != chunk_hists[key].GetTitle():
             raise RuntimeError("Cannot merge different fake-rate inputs for " + key)
         if not accumulated[key].Add(chunk_hists[key]):
             raise RuntimeError("Incompatible Stage 2 histograms: " + key)
@@ -135,7 +130,7 @@ def _write_estimateZX_partial(hists, Nickname, varName, out_dir, suffix, fr_tag=
     os.makedirs(out_dir, exist_ok=True)
     out_path = os.path.join(out_dir, _estimate_partial_name(Nickname, varName, suffix, fr_tag))
     out_file = ROOT.TFile(out_path, "RECREATE")
-    for key in _STAGE2_KEYS:
+    for key in _category_keys(_ESTIMATE_SR_KEYS + _SHIFT_KEYS):
         hist = hists[key]
         hist.SetName(key)
         hist.Write()
@@ -148,7 +143,7 @@ def _read_estimateZX_partial(partial_path):
     in_file = ROOT.TFile.Open(partial_path, "READ")
     if in_file is None or in_file.IsZombie():
         raise RuntimeError("Cannot open partial estimateZX file: %s" % partial_path)
-    for key in _STAGE2_KEYS:
+    for key in _category_keys(_ESTIMATE_SR_KEYS + _SHIFT_KEYS):
         key_obj = in_file.GetKey(key)
         if not key_obj:
             in_file.Close()
@@ -271,7 +266,7 @@ def _write_estimateZX_histograms(hists, Nickname, fr_hists, out_dir=".", varName
     fr_hists["h1D_FRmu_EE"].SetName("h1D_FRmu_EE")
     fr_hists["h1D_FRmu_EE"].Write()
 
-    for key in _STAGE2_KEYS:
+    for key in _category_keys(_ESTIMATE_SR_KEYS + _SHIFT_KEYS):
         hists[key].SetName(key)
         hists[key].Write()
 
@@ -383,13 +378,15 @@ def _fr_variance(shifts):
     return 0.5 * sum(delta * delta for delta in shifts)
 
 
-def build_sr_histograms(data, zz):
+def build_sr_histograms(data, zz, category=None, observable="m4l"):
     """Return detached SR inputs, totals and integrated (CR, FR, total) errors."""
     inputs2, inputs3, totals, errors = {}, {}, {}, {}
+    prefix = category_prefix(category)
+    shift_prefix = prefix if observable == "m4l" else prefix + observable + "_"
     matrices = {}
     for channel in _CHANNELS:
         for cr, source in (("2P2F", data), ("3P1F", data), ("3P1F", zz)):
-            key = "FRshift_%s_%s" % (cr, channel)
+            key = shift_prefix + "FRshift_%s_%s" % (cr, channel)
             hist = source.Get(key)
             if hist:
                 matrices[channel, cr, source.GetName()] = hist
@@ -403,7 +400,7 @@ def build_sr_histograms(data, zz):
         columns = next(iter(matrices.values())).GetNbinsY()
 
     def read(source, cr, channel):
-        key = "h1D_m4l_SR_%s_%s" % (cr, channel)
+        key = prefix + "h1D_%s_SR_%s_%s" % (observable, cr, channel)
         hist = source.Get(key)
         if not hist:
             raise RuntimeError("Missing %s in %s" % (key, source.GetName()))
@@ -422,7 +419,10 @@ def build_sr_histograms(data, zz):
 
     integrated = {s: [0.0] * columns for s in totals}
     cr_variance = {s: 0.0 for s in totals}
-    for b in range(1, totals[""].GetNbinsX() + 1):
+    # Preserve flow bins for the narrower observable axes. Only visible bins
+    # enter the integrated error, consistently with TH1.Integral().
+    nbins = totals[""].GetNbinsX()
+    for b in range(nbins + 2) if observable != "m4l" else range(1, nbins + 1):
         sums = [[0.0] * columns for _ in range(3)]
         for channel in _CHANNELS:
             suffix = "_" + channel
@@ -434,8 +434,9 @@ def build_sr_histograms(data, zz):
             if c > 2 * a:
                 variance += h3.GetBinError(b)**2
             total.SetBinError(b, math.sqrt(variance))
-            cr_variance[suffix] += variance
-            cr_variance[""] += variance
+            if 1 <= b <= nbins:
+                cr_variance[suffix] += variance
+                cr_variance[""] += variance
 
             # Sum counting variances before adding any correlated rate errors.
             for group in (inputs2, inputs3, totals):
@@ -456,8 +457,9 @@ def build_sr_histograms(data, zz):
                 for k, delta in enumerate((da, dc, dy)):
                     shifts[k].append(delta)
                     sums[k][j] += delta
-                integrated[suffix][j] += dy
-                integrated[""][j] += dy
+                if 1 <= b <= nbins:
+                    integrated[suffix][j] += dy
+                    integrated[""][j] += dy
             for hist, shift in zip((h2, h3, total), shifts):
                 hist.SetBinError(b, math.sqrt(hist.GetBinError(b)**2 + _fr_variance(shift)))
         for group, shift in zip((inputs2, inputs3, totals), sums):
@@ -468,63 +470,6 @@ def build_sr_histograms(data, zz):
         fr = math.sqrt(_fr_variance(shifts)) if columns else None
         errors[suffix] = (cr, fr, math.hypot(cr, fr or 0.0))
     return inputs2, inputs3, totals, errors
-
-
-def _delta_r(eta1, phi1, eta2, phi2):
-    deta = eta1 - eta2
-    # |delta phi| folded into [0, pi] via acos(cos(.)) to avoid 2pi wrapping
-    dphi = math.acos(max(-1.0, min(1.0, math.cos(phi1 - phi2))))
-    return math.sqrt(deta * deta + dphi * dphi)
-
-
-def _pass_vbs_jets(event, lep_etas, lep_phis):
-    """ZZjj-inclusive jet requirement for the VBS selection.
-
-    The new inclusive Jet_ZZMask supplies cleaning; our own jet kinematic and
-    ID cuts are applied before selecting the leading pair and requiring mjj.
-    """
-    cleaned = []  # (pt, TLorentzVector) of jets surviving cleaning
-    for ij in range(event.nJet):
-        jpt = event.Jet_pt[ij]
-        if jpt <= VBS_JET_PT_MIN:
-            continue
-        jeta = event.Jet_eta[ij]
-        if abs(jeta) >= VBS_JET_ETA_MAX:
-            continue
-        if VBS_JET_ID is not None and event.Jet_jetId[ij] != VBS_JET_ID:
-            continue
-        jphi = event.Jet_phi[ij]
-        # Inclusive CJLST cleaning: any set mask bit vetoes the jet.
-        # The mask includes relevant leptons and their accepted FSR photons.
-        if event.Jet_ZZMask[ij] != 0:
-            continue
-        jet = ROOT.TLorentzVector()
-        jet.SetPtEtaPhiM(jpt, jeta, jphi, event.Jet_mass[ij])
-        cleaned.append((jpt, jet))
-
-    if len(cleaned) < VBS_NJET_MIN:
-        return False
-
-    cleaned.sort(key=lambda x: x[0], reverse=True)
-    mjj = (cleaned[0][1] + cleaned[1][1]).M()
-    return mjj > VBS_MJJ_MIN
-
-
-def _pass_vbs_selection(event, zllIdx, lep_etas, lep_phis, m4l):
-    """Full ZZjj-inclusive VBS gate: on-shell Zs, m4l > 180, and tagging jets.
-
-    Applied on top of the existing 2P2F/3P1F CR logic.
-    """
-    if not (VBS_MZ_LOW < event.ZLLCand_Z1mass[zllIdx] < VBS_MZ_HIGH):
-        return False
-    if not (VBS_MZ_LOW < event.ZLLCand_Z2mass[zllIdx] < VBS_MZ_HIGH):
-        return False
-    if not (m4l > VBS_M4L_MIN):
-        return False
-    return _pass_vbs_jets(event, lep_etas, lep_phis)
-
-
-
 
 
 def estimateZX(
@@ -551,21 +496,19 @@ def estimateZX_for_tags(tree, Nickname, rates_by_tag, mc_genEventSumw, varName, 
     """Select each CR candidate once and fill independent histograms for each FR tag."""
     if VBS:
         require_inclusive_jet_mask(tree)
-    plot_cfg = _estimate_plot_config(varName)
     rate_bins = {tag: _rate_bins(rates) for tag, rates in rates_by_tag.items()}
     hists_by_tag = {}
     for tag in rates_by_tag:
         hists = {}
-        for key in _ESTIMATE_SR_KEYS:
-            hist = ROOT.TH1D(key, key, plot_cfg["nbins"], plot_cfg["xmin"], plot_cfg["xmax"])
+        for key, bins in _stage2_specs(_ESTIMATE_SR_KEYS):
+            hist = ROOT.TH1D(key, key, *bins)
             hist.SetDirectory(0)
             hist.Sumw2()
             hists[key] = hist
         columns = 2 * len(rate_bins[tag])
         signature = _rate_signature(rates_by_tag[tag])
-        for key in _SHIFT_KEYS:
-            hist = ROOT.TH2D(key, signature, plot_cfg["nbins"], plot_cfg["xmin"],
-                             plot_cfg["xmax"], columns, 0.5, columns + 0.5)
+        for key, bins in _stage2_specs(_SHIFT_KEYS):
+            hist = ROOT.TH2D(key, signature, *bins, columns, 0.5, columns + 0.5)
             hist.SetDirectory(0)
             hists[key] = hist
         hists_by_tag[tag] = hists
@@ -615,8 +558,6 @@ def estimateZX_for_tags(tree, Nickname, rates_by_tag, mc_genEventSumw, varName, 
                 idL = []
                 pTL = []
                 etaL = []
-                phiL = []
-                lep_p4 = []
                 for k in range(4):
                     lep_tight.append(event.Lepton_ZZFullSel[lep_Hindex[k]])
                     idL.append(event.Lepton_pdgId[lep_Hindex[k]])
@@ -629,14 +570,14 @@ def estimateZX_for_tags(tree, Nickname, rates_by_tag, mc_genEventSumw, varName, 
                     )
                     pTL.append(lep.Pt())
                     etaL.append(lep.Eta())
-                    phiL.append(lep.Phi())
-                    lep_p4.append(lep)
 
                 m4l = event.ZLLCand_mass[zllIdx]
-                fill_var = m4l
+                values = {"m4l": m4l}
 
-
-                if VBS and not _pass_vbs_selection(event, zllIdx, etaL, phiL, m4l):
+                categories = vbs_categories(
+                    event, lep_Hindex, m4l, event.ZLLCand_Z1mass[zllIdx], event.ZLLCand_Z2mass[zllIdx], values
+                ) if VBS else (None,)
+                if not categories:
                     continue
 
                 # An extra isolation veto would assign fake factors to some muons
@@ -647,18 +588,10 @@ def estimateZX_for_tags(tree, Nickname, rates_by_tag, mc_genEventSumw, varName, 
                 
                 if nFailedLeptonsZ2 == 0:
                     continue
-                channel = None
-                total_id = sum(abs(pdg) for pdg in idL)
-                if total_id == 44:
-                    channel = "4e"
-                elif total_id == 52:
-                    channel = "4mu"
-                elif total_id == 48:
-                    z2_id = abs(idL[2]) + abs(idL[3])
-                    if z2_id == 26:
-                        channel = "2e2mu"
-                    elif z2_id == 22:
-                        channel = "2mu2e"
+                channel = four_lepton_channel(idL)
+                if VBS:
+                    values["ZZ_KD"] = event.ZLLCand_KD[zllIdx]
+                entries = tuple(observable_entries(values))
 
                 for tag, rates in rates_by_tag.items():
                     rate3 = _lookup_rate(idL[2], pTL[2], etaL[2], rates, rate_bins[tag])
@@ -673,14 +606,19 @@ def estimateZX_for_tags(tree, Nickname, rates_by_tag, mc_genEventSumw, varName, 
                     else:
                         fills = (("h1D_m4l_SR_2P2F", odds3 * odds4),
                                  ("h1D_m4l_Add_2P2F", odds3 + odds4))
-                    if channel:
-                        failing = [rate for rate, failed in ((rate3, nFailedLeptons3),
-                                                             (rate4, nFailedLeptons4)) if failed]
-                        cr = "3P1F" if len(failing) == 1 else "2P2F"
-                        _fill_fr_shifts(hists["FRshift_" + cr + "_" + channel],
-                                        fill_var, weight, failing, fills[0][1])
-                    for key, factor in fills:
-                        hists[key].Fill(fill_var, weight * factor)
-                        if channel:
-                            hists[key + "_" + channel].Fill(fill_var, weight * factor)
+                    failing = [rate for rate, failed in ((rate3, nFailedLeptons3),
+                                                          (rate4, nFailedLeptons4)) if failed]
+                    cr = "3P1F" if len(failing) == 1 else "2P2F"
+                    for category in categories:
+                        prefix = category_prefix(category)
+                        for name, value in entries:
+                            if channel:
+                                shift_prefix = prefix if name == "m4l" else prefix + name + "_"
+                                _fill_fr_shifts(hists[shift_prefix + "FRshift_" + cr + "_" + channel],
+                                                value, weight, failing, fills[0][1])
+                            for key, factor in fills:
+                                hist_key = prefix + key.replace("m4l", name)
+                                hists[hist_key].Fill(value, weight * factor)
+                                if channel:
+                                    hists[hist_key + "_" + channel].Fill(value, weight * factor)
     return hists_by_tag

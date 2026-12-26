@@ -42,7 +42,7 @@ from analyzeZX import ELECTRON_ETA_BOUNDARY
 from analyzeZX import stage1_fr_path, iter_tree_entries, require_inclusive_jet_mask
 
 
-VBS = False
+VBS = True
 CONDOR_BASE = campaign.condor_dir(VBS)
 VBS_DIR = campaign.VBS_DIR
 HTOZZ_DIR = campaign.HTOZZ_DIR
@@ -53,12 +53,7 @@ if VBS:
         STAGE1_DIR, "partials_stage1", "stage1_batches_ptl3.json"
     )
     OUT_DIR = os.path.join(STAGE1_DIR, "final_numbers")
-    DATA_FR_FILES = {
-        "nominal": os.path.join(STAGE1_DIR, "Hist_Data_ptl3_Data.root"),
-        "ge1j": stage1_fr_path(STAGE1_DIR, "Data", "ptl3", "Data", "ge1j"),
-        "ge2j": stage1_fr_path(STAGE1_DIR, "Data", "ptl3", "Data", "ge2j"),
-    }
-    FR_TAGS = ("nominal", "ge1j", "ge2j")
+    FR_TAGS = campaign.VBS_FR_TAGS
     NBINS = 51
     M4L_MIN = 180.0
     M4L_MAX = 1200.0
@@ -70,20 +65,16 @@ else:
         STAGE1_DIR, "partials", "stage1_batches_ptl3.json"
     )
     OUT_DIR = os.path.join(HTOZZ_DIR, "stage2", "final_numbers")
-    DATA_FR_FILES = {
-        "nominal": os.path.join(STAGE1_DIR, "Hist_Data_ptl3_Data.root"),
-        "ge1j": stage1_fr_path(STAGE1_DIR, "Data", "ptl3", "Data", "ge1j"),
-        "ge2j": stage1_fr_path(STAGE1_DIR, "Data", "ptl3", "Data", "ge2j"),
-    }
     FR_TAGS = ("nominal", "ge1j", "ge2j")
     NBINS = 40
     M4L_MIN = 70.0
     M4L_MAX = 870.0
     CONDOR_SUBDIR = "composition_perpt_htozz"
+DATA_FR_FILES = {tag: stage1_fr_path(STAGE1_DIR, "Data", "ptl3", "Data", tag) for tag in FR_TAGS}
 PARTIAL_DIR = os.path.join(OUT_DIR, "composition_perpt_partials")
 MERGED_PATH = os.path.join(OUT_DIR, "composition_perpt_mc.root")
 MC_NICKNAMES = ("DY50", "TT", "WZ", "ZZ")
-CHANNELS = ("4e", "4mu", "2e2mu", "2mu2e")
+CHANNELS = campaign.VBS_CHANNELS
 KINDS = (
     "z1l_noprompt", "cr_noprompt", "z1l_leftover", "cr_leftover",
     "z1l_combined_noprompt", "cr_combined_noprompt",
@@ -103,15 +94,6 @@ REGION_TO_GETFR = {
     "MB": "mu_EB",
     "ME": "mu_EE",
 }
-VBS_MZ_LOW = 60.0
-VBS_MZ_HIGH = 120.0
-VBS_M4L_MIN = 180.0
-VBS_JET_PT_MIN = 30.0
-VBS_JET_ETA_MAX = 4.7
-VBS_JET_LEP_DR_MIN = 0.4
-VBS_MJJ_MIN = 100.0
-VBS_NJET_MIN = 2
-VBS_JET_ID = 6
 
 
 def _odds(fake):
@@ -136,106 +118,49 @@ def getFR(lep_id, lep_pt, lep_eta, hists):
     return float(hist.GetBinContent(hist.FindBin(lep_pt)))
 
 
-def _delta_r(eta1, phi1, eta2, phi2):
-    deta = eta1 - eta2
-    dphi = math.acos(max(-1.0, min(1.0, math.cos(phi1 - phi2))))
-    return math.sqrt(deta * deta + dphi * dphi)
-
-
-def _pass_vbs_jets(event, lep_etas, lep_phis):
-    cleaned = []
-    for ij in range(event.nJet):
-        jpt = event.Jet_pt[ij]
-        if jpt <= VBS_JET_PT_MIN:
-            continue
-        jeta = event.Jet_eta[ij]
-        if abs(jeta) >= VBS_JET_ETA_MAX:
-            continue
-        if VBS_JET_ID is not None and event.Jet_jetId[ij] != VBS_JET_ID:
-            continue
-        jphi = event.Jet_phi[ij]
-        # Inclusive CJLST cleaning: any set mask bit vetoes the jet.
-        # The mask includes relevant leptons and their accepted FSR photons.
-        if event.Jet_ZZMask[ij] != 0:
-            continue
-        jet = ROOT.TLorentzVector()
-        jet.SetPtEtaPhiM(jpt, jeta, jphi, event.Jet_mass[ij])
-        cleaned.append((jpt, jet))
-    if len(cleaned) < VBS_NJET_MIN:
-        return False
-    cleaned.sort(key=lambda item: item[0], reverse=True)
-    return (cleaned[0][1] + cleaned[1][1]).M() > VBS_MJJ_MIN
-
-
-def _pass_vbs_selection(event, zllIdx, lep_etas, lep_phis, m4l):
-    if not (VBS_MZ_LOW < event.ZLLCand_Z1mass[zllIdx] < VBS_MZ_HIGH):
-        return False
-    if not (VBS_MZ_LOW < event.ZLLCand_Z2mass[zllIdx] < VBS_MZ_HIGH):
-        return False
-    if not (m4l > VBS_M4L_MIN):
-        return False
-    return _pass_vbs_jets(event, lep_etas, lep_phis)
-
-
 def _failed_tight(tight, pdg):
     # Keep LowPtMVA-passing muons with nearby activity out of the failing sample.
     return not (tight and abs(pdg) in (11, 13))
 
 
-def _channel(idL):
-    total = abs(idL[0]) + abs(idL[1]) + abs(idL[2]) + abs(idL[3])
-    if total == 44:
-        return "4e"
-    if total == 52:
-        return "4mu"
-    if total == 48:
-        z2 = abs(idL[2]) + abs(idL[3])
-        if z2 == 26:
-            return "2e2mu"
-        if z2 == 22:
-            return "2mu2e"
-    return None
+def _hist_name(fr_tag, kind, cr, channel, category, observable="m4l"):
+    prefix = campaign.category_prefix(category)
+    if observable != "m4l":
+        prefix += observable + "_"
+    return prefix + "mc_%s_%s_%s_%s" % (fr_tag, kind, cr, channel)
 
 
-def _hist_name(fr_tag, kind, cr, channel):
-    return "mc_%s_%s_%s_%s" % (fr_tag, kind, cr, channel)
+def _hist_specs():
+    axes = {"m4l": (NBINS, M4L_MIN, M4L_MAX)}
+    if VBS:
+        axes.update(campaign.VBS_OBSERVABLES)
+    for category in campaign.VBS_CATEGORIES if VBS else (None,):
+        for fr_tag in FR_TAGS:
+            for kind in KINDS:
+                for cr in CRS:
+                    for channel in CHANNELS:
+                        for obs, bins in axes.items():
+                            yield _hist_name(fr_tag, kind, cr, channel, category, obs), bins
 
 
 def _book_hists():
     hists = {}
-    for fr_tag in FR_TAGS:
-        for kind in KINDS:
-            for cr in CRS:
-                for channel in CHANNELS:
-                    name = _hist_name(fr_tag, kind, cr, channel)
-                    hist = ROOT.TH1D(name, name, NBINS, M4L_MIN, M4L_MAX)
-                    hist.Sumw2()
-                    hist.SetDirectory(0)
-                    hists[name] = hist
+    for name, bins in _hist_specs():
+        hist = ROOT.TH1D(name, name, *bins)
+        hist.Sumw2()
+        hist.SetDirectory(0)
+        hists[name] = hist
     return hists
 
 
-def _add_hists(total, extra):
-    if total is None:
-        total = {}
-        for name, hist in extra.items():
-            clone = hist.Clone(name)
-            clone.SetDirectory(0)
-            total[name] = clone
-        return total
-    for name, hist in extra.items():
-        total[name].Add(hist)
-    return total
-
-
-def _build_fr_hists():
+def _build_fr_hists(category):
     """TH1 f(pT) per region from the transfer CSV, data-FR binning."""
     out = {}
     for fr_tag in FR_TAGS:
         data_file = ROOT.TFile.Open(DATA_FR_FILES[fr_tag], "READ")
         if not data_file or data_file.IsZombie():
             raise RuntimeError("Cannot open %s" % DATA_FR_FILES[fr_tag])
-        csv_path = os.path.join(TRANSFER_BASE, fr_tag, "FR_CR_transfer.csv")
+        csv_path = os.path.join(campaign.transfer_dir(TRANSFER_BASE, fr_tag, category), "FR_CR_transfer.csv")
         rows = []
         with open(csv_path, "r") as handle:
             rows = [
@@ -315,13 +240,11 @@ def _fill_file(fpath, nickname, genEventSumw, fr_hists, hists, entry_range=None)
     LUMI_INT = campaign.mc_lumi(fpath)
     tfile = ROOT.TFile.Open(fpath, "READ")
     if not tfile or tfile.IsZombie():
-        print("WARNING: cannot open %s" % fpath)
-        return 0
+        raise RuntimeError("Cannot open %s" % fpath)
     tree = tfile.Get("Events")
     if not tree:
         tfile.Close()
-        print("WARNING: no Events in %s" % fpath)
-        return 0
+        raise RuntimeError("No Events in %s" % fpath)
     if VBS:
         require_inclusive_jet_mask(tree)
     tree.SetBranchStatus("*", 0)
@@ -333,8 +256,7 @@ def _fill_file(fpath, nickname, genEventSumw, fr_hists, hists, entry_range=None)
         "ZLLCand_Z2l1Idx",
         "ZLLCand_Z2l2Idx",
         "ZLLCand_mass",
-        "ZLLCand_Z1mass",
-        "ZLLCand_Z2mass",
+        "nZLLCand",
         "Lepton_ZZFullSel",
         "Lepton_pdgId",
         "Lepton_pt",
@@ -342,6 +264,7 @@ def _fill_file(fpath, nickname, genEventSumw, fr_hists, hists, entry_range=None)
         "Lepton_phi",
         "nLepton",
         "nElectron",
+        "nMuon",
         "overallEventWeight",
         "nJet",
         "Jet_pt",
@@ -350,7 +273,7 @@ def _fill_file(fpath, nickname, genEventSumw, fr_hists, hists, entry_range=None)
         "Jet_mass",
         "Jet_jetId",
         "Jet_ZZMask",
-    ):
+    ) + (campaign.VBS_CR_BRANCHES if VBS else ()):
         tree.SetBranchStatus(branch, 1)
     n_filled = 0
     include_3p1f = nickname != "ZZ"
@@ -371,41 +294,42 @@ def _fill_file(fpath, nickname, genEventSumw, fr_hists, hists, entry_range=None)
             idL = []
             pTL = []
             etaL = []
-            phiL = []
             for k in range(4):
                 idx = lep_Hindex[k]
                 tight.append(event.Lepton_ZZFullSel[idx])
                 idL.append(event.Lepton_pdgId[idx])
                 pTL.append(event.Lepton_pt[idx])
                 etaL.append(event.Lepton_eta[idx])
-                phiL.append(event.Lepton_phi[idx])
             m4l = event.ZLLCand_mass[zllIdx]
-            if VBS and not _pass_vbs_selection(event, zllIdx, etaL, phiL, m4l):
+            values = {"m4l": m4l}
+            categories = campaign.vbs_categories(
+                event, lep_Hindex, m4l, event.ZLLCand_Z1mass[zllIdx], event.ZLLCand_Z2mass[zllIdx], values
+            ) if VBS else (None,)
+            if not categories:
                 continue
             fail3 = _failed_tight(tight[2], idL[2])
             fail4 = _failed_tight(tight[3], idL[3])
             nfail = int(fail3) + int(fail4)
-            channel = _channel(idL)
+            channel = campaign.four_lepton_channel(idL)
             if channel is None or nfail not in (1, 2):
                 continue
             n_filled += 1
             cr = "3P1F" if nfail == 1 else "2P2F"
             if cr == "3P1F" and not include_3p1f:
                 continue
-            for fr_tag in FR_TAGS:
-                f3 = {}
-                f4 = {}
-                for kind in KINDS:
-                    f3[kind] = getFR(idL[2], pTL[2], etaL[2], fr_hists[fr_tag][kind])
-                    f4[kind] = getFR(idL[3], pTL[3], etaL[3], fr_hists[fr_tag][kind])
-                F3 = {kind: _odds(val) for kind, val in f3.items()}
-                F4 = {kind: _odds(val) for kind, val in f4.items()}
-                for kind in KINDS:
-                    if cr == "3P1F":
-                        wgt = weight * (fail3 * F3[kind] + fail4 * F4[kind])
-                    else:
-                        wgt = weight * F3[kind] * F4[kind]
-                    hists[_hist_name(fr_tag, kind, cr, channel)].Fill(m4l, wgt)
+            if VBS:
+                values["ZZ_KD"] = event.ZLLCand_KD[zllIdx]
+            entries = tuple(campaign.observable_entries(values))
+            failed = [i for i, fail in ((2, fail3), (3, fail4)) if fail]
+            for category in categories:
+                for fr_tag, rates in fr_hists[category].items():
+                    for kind, lookup in rates.items():
+                        wgt = weight
+                        for i in failed:
+                            wgt *= _odds(getFR(idL[i], pTL[i], etaL[i], lookup))
+                        for obs, value in entries:
+                            key = _hist_name(fr_tag, kind, cr, channel, category, obs)
+                            hists[key].Fill(value, wgt)
     tfile.Close()
     return n_filled
 
@@ -439,7 +363,8 @@ def _load_jobs(max_batches=0, nicknames=None):
 def _worker(payload):
     ROOT.gROOT.SetBatch(True)
     ROOT.TH1.AddDirectory(False)
-    fr_hists = _build_fr_hists()
+    fr_hists = {cat: _build_fr_hists(cat)
+                for cat in (campaign.VBS_CATEGORIES if VBS else (None,))}
     hists = _book_hists()
     n_filled = 0
     n_files = 0
@@ -474,28 +399,17 @@ def _worker(payload):
 def merge_partials(partial_paths, out_path):
     ROOT.gROOT.SetBatch(True)
     ROOT.TH1.AddDirectory(False)
-    total = None
+    total = _book_hists()
     for path in partial_paths:
-        tfile = ROOT.TFile.Open(path, "READ")
-        if not tfile or tfile.IsZombie():
-            raise RuntimeError("Cannot open partial %s" % path)
-        for fr_tag in FR_TAGS:
-            for kind in KINDS:
-                for cr in CRS:
-                    for channel in CHANNELS:
-                        name = _hist_name(fr_tag, kind, cr, channel)
-                        if not tfile.Get(name):
-                            tfile.Close()
-                            raise RuntimeError("Missing %s in partial %s; refill workers."
-                                               % (name, path))
-        extra = {}
-        for key in tfile.GetListOfKeys():
-            hist = tfile.Get(key.GetName())
-            clone = hist.Clone(key.GetName())
-            clone.SetDirectory(0)
-            extra[key.GetName()] = clone
-        tfile.Close()
-        total = _add_hists(total, extra)
+        with ROOT.TFile.Open(path, "READ") as tfile:
+            # Index once. Repeated GetKey scans are expensive for many observables.
+            keys = {key.GetName(): key for key in tfile.GetListOfKeys()}
+            for name, target in total.items():
+                if name not in keys:
+                    raise RuntimeError("Missing %s in %s; refill workers." % (name, path))
+                source = keys[name].ReadObj()
+                if not campaign.same_axis(target, source) or not target.Add(source):
+                    raise RuntimeError("Incompatible histogram %s in %s" % (name, path))
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     out = ROOT.TFile(out_path, "RECREATE")
     for hist in total.values():
