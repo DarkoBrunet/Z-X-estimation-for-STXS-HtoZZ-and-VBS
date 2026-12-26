@@ -30,10 +30,31 @@ if YEAR not in YEARS:
     raise RuntimeError("Requested year is disabled in analyzeZX.py")
 INPUT_DIR = {2023: INPUT_2023, 2024: INPUT_2024}[YEAR]
 LUMI_PB = {2023: LUMI_2023, 2024: LUMI_2024}[YEAR]
-LUMI_LABEL = ("%g" % (sum(LUMI_PB.values()) / 1000.0)) + " fb^{-1} (13.6 TeV)"
+PRODUCTION = os.path.basename(INPUT_DIR)
+LUMI_LABEL = f"{YEAR}, {sum(LUMI_PB.values()) / 1000.0:g} fb^{{-1}} (13.6 TeV)"
 EOS = "/eos/user/b/brunetd"
 VBS_DIR = os.path.join(EOS, "ZpXVBS%d_results" % YEAR)
 HTOZZ_DIR = os.path.join(EOS, "ZplusXpython_HtoZZ%d" % YEAR)
+
+
+def year_path(*parts):
+    """Prefix the basename only, leaving EOS directories and ROOT keys unchanged."""
+    directory, name = os.path.split(os.path.join(*parts))
+    return os.path.join(directory, f"{YEAR}_{name}")
+
+
+def create_root(path):
+    # The file title records provenance without adding non-histogram keys.
+    return ROOT.TFile.Open(path, "RECREATE", f"{YEAR} {PRODUCTION}")
+
+
+def save_plot(canvas, path):
+    path = year_path(path)
+    if path.endswith(".root"):
+        with ROOT.TDirectory.TContext(), create_root(path) as output:
+            output.WriteTObject(canvas, canvas.GetName())
+    else:
+        canvas.SaveAs(path)
 
 
 def run_selected_years():
@@ -56,10 +77,9 @@ def condor_dir(vbs):
 
 
 def check_manifest(manifest, vbs):
-    # Existing 2024 manifests predate these fields.
-    if (manifest.get("year", 2024) != YEAR or manifest.get("vbs", vbs) != vbs
-            or manifest.get("lumi_pb", LUMI_PB) != LUMI_PB):
-        raise RuntimeError("Wrong year, mode or luminosity in batch manifest")
+    if (manifest.get("year") != YEAR or manifest.get("vbs") != vbs
+            or manifest.get("production") != PRODUCTION or manifest.get("lumi_pb") != LUMI_PB):
+        raise RuntimeError("Wrong year, production, mode or luminosity in batch manifest")
     return manifest
 
 
@@ -137,7 +157,7 @@ PTL3_JET_CATEGORIES = [
 
 def stage1_fr_path(directory, kind, variable, sample, tag=None, *, for_output=False):
     """Read tagged FR files from either naming convention in the selected archive."""
-    prefix = "Hist_%s_%s" % (kind, variable)
+    prefix = year_path("Hist_%s_%s" % (kind, variable))
     if tag in (None, "nominal"):
         return os.path.join(directory, "%s_%s.root" % (prefix, sample))
     suffix = "%s_%s.root" % (tag, sample)
@@ -900,27 +920,27 @@ def _hist_data_mc_label(isData):
 
 def _partial_id_path_for_main(main_path):
     base = os.path.basename(main_path)
-    match = re.match(r"^Hist_(?:Data|MC)_([^_]+)_([^_]+)_(.+)\.root$", base)
+    match = re.match(rf"^{YEAR}_Hist_(?:Data|MC)_([^_]+)_([^_]+)_(.+)\.root$", base)
     if match is None:
         raise RuntimeError("Cannot derive Hist_ID path from partial file: %s" % main_path)
     varName, Nickname, suffix = match.groups()
-    return os.path.join(os.path.dirname(main_path), "Hist_ID_%s_%s_%s.root" % (varName, Nickname, suffix))
+    return year_path(os.path.dirname(main_path), "Hist_ID_%s_%s_%s.root" % (varName, Nickname, suffix))
 
 
 def _write_analyzeZX_partial(hists, Nickname, varName, isData, out_dir, suffix):
     """Write raw (pre-ratio) histograms for one Condor batch; suffix identifies the chunk range."""
     os.makedirs(out_dir, exist_ok=True)
     isData_string = _hist_data_mc_label(isData)
-    main_path = os.path.join(
+    main_path = year_path(
         out_dir,
         "Hist_%s_%s_%s_%s.root" % (isData_string, varName, Nickname, suffix),
     )
-    id_path = os.path.join(
+    id_path = year_path(
         out_dir,
         "Hist_ID_%s_%s_%s.root" % (varName, Nickname, suffix),
     )
 
-    main_file = ROOT.TFile(main_path, "RECREATE")
+    main_file = create_root(main_path)
     single_keys = _ANALYZEZX_SINGLE_KEYS + _mass_keys(varName)
     if varName in ("mZ1", "mEt", "mEtZWindow"):
         single_keys = single_keys + _ANALYZEZX_MZ1_JET_KEYS
@@ -932,7 +952,7 @@ def _write_analyzeZX_partial(hists, Nickname, varName, isData, out_dir, suffix):
         hist.Write()
     main_file.Close()
 
-    id_file = ROOT.TFile(id_path, "RECREATE")
+    id_file = create_root(id_path)
     for list_key in _list_keys(varName):
         for i, hist in enumerate(hists[list_key]):
             hist.SetName("%s_%d" % (list_key, i))
@@ -993,7 +1013,7 @@ def merge_analyzeZX_partials(
     """
     if partial_paths is None:
         isData_string = _hist_data_mc_label(isData)
-        pattern = os.path.join(
+        pattern = year_path(
             partial_dir,
             "Hist_%s_%s_%s_*.root" % (isData_string, varName, Nickname),
         )
@@ -1045,7 +1065,7 @@ def divide_fake_rate(tight, loose):
 
 
 def _write_fr_histograms_to_file(out_path, fr_hists):
-    out_file = ROOT.TFile(out_path, "RECREATE")
+    out_file = create_root(out_path)
 
     ratios = {
         "Data_FRel_EB": fr_hists["h1D_FRel_EB"].Clone(),
@@ -1096,9 +1116,8 @@ def _write_analyzeZX_histograms(hists, Nickname, varName, isData, out_dir="."):
     isData_string = _hist_data_mc_label(isData)
     os.makedirs(out_dir, exist_ok=True)
 
-    SaveRootFile = ROOT.TFile(
-        os.path.join(out_dir, "Hist_%s_%s_%s.root" % (isData_string, varName, Nickname)),
-        "RECREATE",
+    SaveRootFile = create_root(
+        year_path(out_dir, "Hist_%s_%s_%s.root" % (isData_string, varName, Nickname)),
     )
 
     h1D_FRel_EE_n = h1D_FRel_EE.Clone()
@@ -1158,9 +1177,8 @@ def _write_analyzeZX_histograms(hists, Nickname, varName, isData, out_dir="."):
                 fr_hists,
             )
 
-    SaveRootFile_Types_of_fake = ROOT.TFile(
-        os.path.join(out_dir, "Hist_ID_%s_%s.root" % (varName, Nickname)),
-        "RECREATE",
+    SaveRootFile_Types_of_fake = create_root(
+        year_path(out_dir, "Hist_ID_%s_%s.root" % (varName, Nickname)),
     )
 
     for prefix in _mass_prefixes(varName):
@@ -1183,9 +1201,8 @@ def _write_analyzeZX_histograms(hists, Nickname, varName, isData, out_dir="."):
 
     if varName in ("ptl3", "ptl3wide", "mZ1", "mEt", "mEtZWindow"):
         for tag, _min_jets, _max_jets in _fr_jet_categories(varName):
-            tagged_id_file = ROOT.TFile(
+            tagged_id_file = create_root(
                 stage1_fr_path(out_dir, "ID", varName, Nickname, tag, for_output=True),
-                "RECREATE",
             )
             for prefix in _ORIGIN_HIST_PREFIXES:
                 for region in _ANALYZEZX_FR_ORDER:

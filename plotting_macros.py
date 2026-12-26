@@ -221,7 +221,7 @@ def CRPlot(category=None):
             else:
                 Title = "MC"
 
-            _file.append(ROOT.TFile("Hist_"+Title+"_"+variableN+"_"+ProcessNames[i]+".root"))
+            _file.append(ROOT.TFile(campaign.year_path("Hist_"+Title+"_"+variableN+"_"+ProcessNames[i]+".root")))
             
             if (i==0) :
                 dataPlot = _file[i].Get(prefix + "h1D_m4l_"+histName[p])
@@ -341,9 +341,9 @@ def CRPlot(category=None):
         tex3.Draw("goff")
         
         _draw_analysis_mode(c1, category)
-        c1.SaveAs(CR_PLOT_DIR + "/" + prefix + histName[p] + "_auto.pdf")
-        c1.SaveAs(CR_PLOT_DIR + "/m" + prefix + histName[p] + "_auto.C")
-        c1.SaveAs(CR_PLOT_DIR + "/" + prefix + histName[p] + "_auto.root")
+        campaign.save_plot(c1, CR_PLOT_DIR + "/" + prefix + histName[p] + "_auto.pdf")
+        campaign.save_plot(c1, CR_PLOT_DIR + "/m" + prefix + histName[p] + "_auto.C")
+        campaign.save_plot(c1, CR_PLOT_DIR + "/" + prefix + histName[p] + "_auto.root")
 
 
 
@@ -362,7 +362,7 @@ def CRMatchPlot(sample=None, category=None):
     plotSize = 10
     variableN = "ptl3"
     Title = "Data"
-    _file1 = ROOT.TFile("Hist_"+Title+"_"+variableN+"_"+Title+".root", "READ")
+    _file1 = ROOT.TFile(campaign.year_path("Hist_"+Title+"_"+variableN+"_"+Title+".root"), "READ")
     for p in range(plotSize):
         # Canvas first: TLegend dummy "NULL" entries are dropped if no pad exists.
         c1 = ROOT.TCanvas("c1_"+histName[p]+"_match", "myPlots",0,67,600,600)
@@ -416,10 +416,10 @@ def CRMatchPlot(sample=None, category=None):
         }
         leg.AddEntry(dataPlot,Title,"LP")
         
-        _fileZZ = ROOT.TFile("Hist_ID_"+variableN+"_ZZ.root", "READ")
-        _fileWZ = ROOT.TFile("Hist_ID_"+variableN+"_WZ.root", "READ")
-        _fileTT = ROOT.TFile("Hist_ID_"+variableN+"_TT.root", "READ")
-        _fileDY = ROOT.TFile("Hist_ID_"+variableN+"_DY50.root", "READ")
+        _fileZZ = ROOT.TFile(campaign.year_path("Hist_ID_"+variableN+"_ZZ.root"), "READ")
+        _fileWZ = ROOT.TFile(campaign.year_path("Hist_ID_"+variableN+"_WZ.root"), "READ")
+        _fileTT = ROOT.TFile(campaign.year_path("Hist_ID_"+variableN+"_TT.root"), "READ")
+        _fileDY = ROOT.TFile(campaign.year_path("Hist_ID_"+variableN+"_DY50.root"), "READ")
 
         source_files = {"ZZ": _fileZZ, "WZ": _fileWZ, "TT": _fileTT, "DY50": _fileDY}
         selected_files = [source_files[sample]] if sample else list(source_files.values())
@@ -507,7 +507,7 @@ def CRMatchPlot(sample=None, category=None):
             histPlot1 = _fileD.Get(prefix + "h1D_m4l_Add_"+dataName[p-5]).Clone("h1D_m4l_Add_"+dataName[p-5]+"_match")
             histPlot1.SetDirectory(0)
             for process in ("ZZ", "WZ"):
-                process_file = ROOT.TFile("Hist_MC_" + variableN + "_" + process + ".root", "READ")
+                process_file = ROOT.TFile(campaign.year_path("Hist_MC_" + variableN + "_" + process + ".root"), "READ")
                 histPlot1.Add(process_file.Get(prefix + "h1D_m4l_" + dataName[p]))
                 process_file.Close()
             print ("h1D_m4l_Add_"+dataName[p-5])
@@ -546,8 +546,8 @@ def CRMatchPlot(sample=None, category=None):
         
         output_name = histName[p] + "_match_auto" + ("_" + sample if sample else "")
         _draw_analysis_mode(c1, category)
-        c1.SaveAs(CR_PLOT_DIR + "/" + prefix + output_name + ".pdf")
-        c1.SaveAs(CR_PLOT_DIR + "/" + prefix + output_name + ".C")
+        campaign.save_plot(c1, CR_PLOT_DIR + "/" + prefix + output_name + ".pdf")
+        campaign.save_plot(c1, CR_PLOT_DIR + "/" + prefix + output_name + ".C")
 
         _fileZZ.Close()
         _fileWZ.Close()
@@ -569,11 +569,11 @@ def SRMatchPlot():
     variableN = "ptl3"
     Title = "Data"
 
-    _file1 = ROOT.TFile("Hist_" + Title + "_" + variableN + "_" + Title + ".root")
-    _fileZZ = ROOT.TFile("Hist_ID_" + variableN + "_ZZ.root")
-    _fileWZ = ROOT.TFile("Hist_ID_" + variableN + "_WZ.root")
-    _fileTT = ROOT.TFile("Hist_ID_" + variableN + "_TT.root")
-    _fileDY = ROOT.TFile("Hist_ID_" + variableN + "_DY50.root")
+    _file1 = ROOT.TFile(campaign.year_path("Hist_" + Title + "_" + variableN + "_" + Title + ".root"))
+    _fileZZ = ROOT.TFile(campaign.year_path("Hist_ID_" + variableN + "_ZZ.root"))
+    _fileWZ = ROOT.TFile(campaign.year_path("Hist_ID_" + variableN + "_WZ.root"))
+    _fileTT = ROOT.TFile(campaign.year_path("Hist_ID_" + variableN + "_TT.root"))
+    _fileDY = ROOT.TFile(campaign.year_path("Hist_ID_" + variableN + "_DY50.root"))
     mc_files = [_fileZZ, _fileWZ, _fileTT, _fileDY]
 
     def _sum_origin(origin, section):
@@ -673,9 +673,9 @@ def SRMatchPlot():
         tex3.Draw("goff")
 
         _draw_analysis_mode(c1)
-        c1.SaveAs(SR_PLOT_DIR + "/" + histName[p] + "_match_auto.pdf")
-        c1.SaveAs(SR_PLOT_DIR + "/" + histName[p] + "_match_auto.C")
-        c1.SaveAs(SR_PLOT_DIR + "/" + histName[p] + "_match_auto.root")
+        campaign.save_plot(c1, SR_PLOT_DIR + "/" + histName[p] + "_match_auto.pdf")
+        campaign.save_plot(c1, SR_PLOT_DIR + "/" + histName[p] + "_match_auto.C")
+        campaign.save_plot(c1, SR_PLOT_DIR + "/" + histName[p] + "_match_auto.root")
 
     _file1.Close()
     _fileZZ.Close()
@@ -685,6 +685,7 @@ def SRMatchPlot():
 
 
 def _resolve_estimate_file(basename):
+    basename = campaign.year_path(basename)
     for filename in (basename, basename + ".root"):
         path = os.path.join(STAGE2_DIR, filename)
         if os.path.isfile(path):
@@ -726,6 +727,7 @@ def _fr_sr_estimate_basenames(fr_tag, var_name="ptl3"):
 def _fr_sr_estimate_available(fr_tag, var_name="ptl3"):
     data_base, zz_base = _fr_sr_estimate_basenames(fr_tag, var_name)
     for basename in (data_base, zz_base):
+        basename = campaign.year_path(basename)
         if not (
             os.path.isfile(os.path.join(STAGE2_DIR, basename))
             or os.path.isfile(os.path.join(STAGE2_DIR, basename + ".root"))
@@ -849,9 +851,9 @@ def SRInputPlot(category=None):
             tex3.Draw("goff")
 
             _draw_analysis_mode(c1, category)
-            c1.SaveAs(SR_PLOT_DIR + "/" + prefix + out_label + "_auto.pdf")
-            c1.SaveAs(SR_PLOT_DIR + "/m" + prefix + out_label + "_auto.C")
-            c1.SaveAs(SR_PLOT_DIR + "/" + prefix + out_label + "_auto.root")
+            campaign.save_plot(c1, SR_PLOT_DIR + "/" + prefix + out_label + "_auto.pdf")
+            campaign.save_plot(c1, SR_PLOT_DIR + "/m" + prefix + out_label + "_auto.C")
+            campaign.save_plot(c1, SR_PLOT_DIR + "/" + prefix + out_label + "_auto.root")
 
 
 def SRPlot():
@@ -948,7 +950,7 @@ def SRPlot():
             A.SetHistogram(Proba_stack_5_stack_1)
 
             data_name = "h1D_m4l_" + data_suffix
-            _file_data = ROOT.TFile("Hist_Data_" + variableN + "_Data.root")
+            _file_data = ROOT.TFile(campaign.year_path("Hist_Data_" + variableN + "_Data.root"))
             dataPlot = _file_data.Get(data_name)
             if not dataPlot:
                 print(
@@ -962,7 +964,7 @@ def SRPlot():
 
             histPlot = []
             for i in range(1, fileSize):
-                mc_path = "Hist_MC_" + variableN + "_" + ProcessNames[i] + ".root"
+                mc_path = campaign.year_path("Hist_MC_" + variableN + "_" + ProcessNames[i] + ".root")
                 if not os.path.isfile(mc_path):
                     print(
                         "Skipping MC %s for %s: missing %s"
@@ -1109,9 +1111,9 @@ def SRPlot():
             tex3.Draw("goff")
 
             _draw_analysis_mode(c1)
-            c1.SaveAs(SR_PLOT_DIR + "/" + out_label + "_auto.pdf")
-            c1.SaveAs(SR_PLOT_DIR + "/m" + out_label + "_auto.C")
-            c1.SaveAs(SR_PLOT_DIR + "/" + out_label + "_auto.root")
+            campaign.save_plot(c1, SR_PLOT_DIR + "/" + out_label + "_auto.pdf")
+            campaign.save_plot(c1, SR_PLOT_DIR + "/m" + out_label + "_auto.C")
+            campaign.save_plot(c1, SR_PLOT_DIR + "/" + out_label + "_auto.root")
 
             _file_data.Close()
 
@@ -1242,9 +1244,9 @@ def SRTotalPlot(category=None):
             tex3.Draw("goff")
 
             _draw_analysis_mode(c1, category)
-            c1.SaveAs(SR_PLOT_DIR + "/" + prefix + out_label + "_auto.pdf")
-            c1.SaveAs(SR_PLOT_DIR + "/m" + prefix + out_label + "_auto.C")
-            c1.SaveAs(SR_PLOT_DIR + "/" + prefix + out_label + "_auto.root")
+            campaign.save_plot(c1, SR_PLOT_DIR + "/" + prefix + out_label + "_auto.pdf")
+            campaign.save_plot(c1, SR_PLOT_DIR + "/m" + prefix + out_label + "_auto.C")
+            campaign.save_plot(c1, SR_PLOT_DIR + "/" + prefix + out_label + "_auto.root")
 
 
 ND_JET_LABELS = {
@@ -1532,7 +1534,7 @@ def PlotNDProcess(Type, VarP, jet_tag=None):
         
         
         _draw_analysis_mode(c1)
-        c1.SaveAs(plot_dir+"/"+VarP+histName[p]+"_"+Type+"_process_auto"+out_suffix+".pdf")
+        campaign.save_plot(c1, plot_dir+"/"+VarP+histName[p]+"_"+Type+"_process_auto"+out_suffix+".pdf")
 
 def _nd_id_hist_path(var_name, process_name, jet_tag=None):
     return stage1_fr_path("", "ID", var_name, process_name, jet_tag)
@@ -1857,7 +1859,7 @@ def PlotNDMatched(Type, VarP, jet_tag=None):
         
         
         _draw_analysis_mode(c1)
-        c1.SaveAs(plot_dir+"/"+VarP+"_"+Type+"_"+histName[p]+"_match_auto"+out_suffix+".pdf")
+        campaign.save_plot(c1, plot_dir+"/"+VarP+"_"+Type+"_"+histName[p]+"_match_auto"+out_suffix+".pdf")
     
         _fileZZ.Close()
         _fileWZ.Close()
@@ -1904,7 +1906,7 @@ def PlotFRJetComparison():
             files.append(f)
             return f
 
-        cr_files = [open_required(os.path.join(STAGE1_DIR, "Hist_ID_ptl3_%s.root" % sample))
+        cr_files = [open_required(campaign.year_path(STAGE1_DIR, "Hist_ID_ptl3_%s.root" % sample))
                     for sample in ("ZZ", "WZ", "TT", "DY50")]
         for tag, label, color, marker in tags:
             tag_label = tag or "nominal"
@@ -1955,7 +1957,7 @@ def PlotFRJetComparison():
                 legend.AddEntry(hist, label, "lep")
             legend.Draw()
             _draw_analysis_mode(canvas)
-            canvas.SaveAs(os.path.join(out_dir, "FR_jet_comparison_%s_%s.pdf" % (kind, region)))
+            campaign.save_plot(canvas, os.path.join(out_dir, "FR_jet_comparison_%s_%s.pdf" % (kind, region)))
     finally:
         for f in files:
             f.Close()
@@ -1990,7 +1992,7 @@ def PlotFRRegionComparison(mode=None):
         return f
 
     try:
-        cr_files = [open_required(os.path.join(input_dir, "Hist_ID_ptl3_%s.root" % sample))
+        cr_files = [open_required(campaign.year_path(input_dir, "Hist_ID_ptl3_%s.root" % sample))
                     for sample in ("ZZ", "WZ", "TT", "DY50")]
         for tag, label in tags:
             tag_name = tag or "inclusive"
@@ -2055,7 +2057,7 @@ def PlotFRRegionComparison(mode=None):
                     hist.Draw("E1" if index == 0 else "E1 SAME")
                     legend.AddEntry(hist, kind + (" (inclusive)" if reference else " (" + label + ")"), "lep")
                 legend.Draw()
-                canvas.SaveAs(os.path.join(out_dir, "FR_region_comparison_%s_%s.pdf" % (tag_name, region)))
+                campaign.save_plot(canvas, os.path.join(out_dir, "FR_region_comparison_%s_%s.pdf" % (tag_name, region)))
     finally:
         for f in files:
             f.Close()
@@ -2176,14 +2178,14 @@ def _plot_fr_vs_ptl3_variant(data_path, wz_path, out_suffix, tag):
         tex_prelim.Draw()
 
         _draw_analysis_mode(c)
-        c.SaveAs(os.path.join(FR_PTL3_PLOT_DIR, out_base + ".pdf"))
+        campaign.save_plot(c, os.path.join(FR_PTL3_PLOT_DIR, out_base + ".pdf"))
 
     data_file.Close()
     wz_removed_file.Close()
 
 
 def PlotFRvsMZ1():
-    data_file = ROOT.TFile("Hist_Data_mZ1_Data.root", "READ")
+    data_file = ROOT.TFile(campaign.year_path("Hist_Data_mZ1_Data.root"), "READ")
     if not data_file or data_file.IsZombie():
         print("Could not open Hist_Data_mZ1_Data.root")
         return
@@ -2266,8 +2268,8 @@ def PlotFRvsMZ1():
         tex_prelim.Draw()
 
         _draw_analysis_mode(c)
-        c.SaveAs(os.path.join(FR_MZ1_PLOT_DIR, out_base + ".pdf"))
-        c.SaveAs(os.path.join(FR_MZ1_PLOT_DIR, out_base + ".root"))
+        campaign.save_plot(c, os.path.join(FR_MZ1_PLOT_DIR, out_base + ".pdf"))
+        campaign.save_plot(c, os.path.join(FR_MZ1_PLOT_DIR, out_base + ".root"))
 
     data_file.Close()
 
@@ -2346,7 +2348,7 @@ def _vbs_plot(path, obs, category, title, points, stack=(), line=None):
     text.DrawLatex(0.17, 0.83, title)
     canvas.RedrawAxis()
     for ext in campaign.VBS_PLOT_FORMATS:
-        canvas.SaveAs(path + "." + ext)
+        campaign.save_plot(canvas, path + "." + ext)
     canvas.Close()
 
 
@@ -2358,10 +2360,10 @@ def plot_vbs_observables(observables, categories, channels, tags):
         def read_file(path):
             return files.enter_context(ROOT.TFile.Open(path, "READ"))
 
-        data = read_file(os.path.join(STAGE1_DIR, "Hist_Data_ptl3_Data.root"))
-        mc = {sample: read_file(os.path.join(STAGE1_DIR, f"Hist_MC_ptl3_{sample}.root"))
+        data = read_file(campaign.year_path(STAGE1_DIR, "Hist_Data_ptl3_Data.root"))
+        mc = {sample: read_file(campaign.year_path(STAGE1_DIR, f"Hist_MC_ptl3_{sample}.root"))
               for sample, _, _ in processes}
-        final = read_file(os.path.join(STAGE2_DIR, "final_numbers", "estimate_final_numbers.root"))
+        final = read_file(campaign.year_path(STAGE2_DIR, "final_numbers", "estimate_final_numbers.root"))
         overlay = read_file(_resolve_estimate_file(_fr_sr_estimate_basenames(campaign.VBS_DEFAULT_FR)[0]))
 
         def get(source, key):

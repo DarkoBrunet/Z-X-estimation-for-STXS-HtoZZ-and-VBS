@@ -1,3 +1,4 @@
+import analyzeZX as campaign
 from analyzeZX import VBS_OBSERVABLES, observable_entries
 from analyzeZX import ELECTRON_ETA_BOUNDARY, mc_lumi, vbs_categories, category_prefix, VBS_CATEGORIES, four_lepton_channel
 from analyzeZX import read_genEventSumw_from_events_tree, sum_genEventSumw_from_chunk_paths, iter_tree_entries, require_inclusive_jet_mask
@@ -82,8 +83,8 @@ def _estimate_output_name(Nickname, varName="ptl3", fr_tag=None):
     else:
         base = "estimateZX%s_%s" % (Nickname, varName)
     if fr_tag and fr_tag != "nominal":
-        return "%s_%s" % (base, fr_tag)
-    return base
+        base += "_" + fr_tag
+    return campaign.year_path(base)
 
 
 def _estimate_partial_name(Nickname, varName, suffix, fr_tag=None):
@@ -129,7 +130,7 @@ def _load_fake_rate_histograms(fake_rate_file):
 def _write_estimateZX_partial(hists, Nickname, varName, out_dir, suffix, fr_tag=None):
     os.makedirs(out_dir, exist_ok=True)
     out_path = os.path.join(out_dir, _estimate_partial_name(Nickname, varName, suffix, fr_tag))
-    out_file = ROOT.TFile(out_path, "RECREATE")
+    out_file = campaign.create_root(out_path)
     for key in _category_keys(_ESTIMATE_SR_KEYS + _SHIFT_KEYS):
         hist = hists[key]
         hist.SetName(key)
@@ -253,8 +254,8 @@ def _write_estimateZX_histograms(hists, Nickname, fr_hists, out_dir=".", varName
     os.makedirs(out_dir, exist_ok=True)
     if hists[_SHIFT_KEYS[0]].GetTitle() != _rate_signature(fr_hists):
         raise RuntimeError("Stage 2 partials and current fake rates differ for " + Nickname)
-    SaveRootFile = ROOT.TFile(
-        os.path.join(out_dir, _estimate_output_name(Nickname, varName, fr_tag)), "RECREATE"
+    SaveRootFile = campaign.create_root(
+        os.path.join(out_dir, _estimate_output_name(Nickname, varName, fr_tag))
     )
 
     fr_hists["h1D_FRel_EB"].SetName("h1D_FRel_EB")

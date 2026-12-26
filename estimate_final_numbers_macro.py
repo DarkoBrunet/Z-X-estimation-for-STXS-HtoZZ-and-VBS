@@ -40,11 +40,12 @@ class _Tee(object):
 
 
 _original_stdout = sys.stdout
-_output_txt_path = os.path.join(FINAL_NUMBERS_DIR, "estimate_final_numbers.txt")
+_output_txt_path = campaign.year_path(FINAL_NUMBERS_DIR, "estimate_final_numbers.txt")
 _output_txt = open(_output_txt_path, "w")
 sys.stdout = _Tee(_original_stdout, _output_txt)
 
 def _resolve_estimate_file(basename):
+    basename = campaign.year_path(basename)
     for filename in (basename, basename + ".root"):
         path = os.path.join(STAGE2_DIR, filename)
         if os.path.isfile(path):
@@ -52,8 +53,8 @@ def _resolve_estimate_file(basename):
     raise RuntimeError("Missing estimate file: %s" % basename)
 
 
-_output_root_path = os.path.join(FINAL_NUMBERS_DIR, "estimate_final_numbers.root")
-_output_root = ROOT.TFile(_output_root_path, "RECREATE")
+_output_root_path = campaign.year_path(FINAL_NUMBERS_DIR, "estimate_final_numbers.root")
+_output_root = campaign.create_root(_output_root_path)
 for tag in campaign.VBS_FR_TAGS if VBS else ("nominal",):
     tag_suffix = "" if tag == "nominal" else "_" + tag
     _estimate_path = _resolve_estimate_file("estimateZXData" + tag_suffix)

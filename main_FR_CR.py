@@ -16,7 +16,6 @@ import os
 import re
 import subprocess
 from array import array
-import yaml
 import sys
 import time
 import math
@@ -260,7 +259,7 @@ def _samples_for_var(var_name):
 
 
 def _manifest_path(var_name):
-    return os.path.join(PARTIAL_HIST_DIR, "stage1_batches_%s.json" % var_name)
+    return campaign.year_path(PARTIAL_HIST_DIR, "stage1_batches_%s.json" % var_name)
 
 
 def compute_campaign_genEventSumw_by_nickname(samples=None):
@@ -377,10 +376,14 @@ def write_stage1_manifest(var_name):
     else:
         batches = build_stage1_batches(var_name)
         campaign_genEventSumw = compute_campaign_genEventSumw_by_nickname(_samples_for_var(var_name))
+    for batch in batches:
+        for key in ("hist_main", "hist_id"):
+            batch[key] = campaign.year_path(batch[key])
     manifest = {
         "year": campaign.YEAR,
         "vbs": _VBS_MODE,
         "lumi_pb": campaign.LUMI_PB,
+        "production": campaign.PRODUCTION,
         "varName": var_name,
         "chunks_per_job": chunks_per_job(),
         "partial_hist_dir": PARTIAL_HIST_DIR,
@@ -475,7 +478,7 @@ def merge_stage1_partials(var_name):
                 "Manifest %s has no batches for sample %s"
                 % (_manifest_path(var_name), nickname)
             )
-        glob_pattern = os.path.join(
+        glob_pattern = campaign.year_path(
             PARTIAL_HIST_DIR,
             "Hist_%s_%s_%s_*.root" % (_hist_data_mc_label(is_data), var_name, nickname),
         )
@@ -492,7 +495,7 @@ def merge_stage1_partials(var_name):
         if leftover_n > 0:
             extra = " (ignored %d leftover files not in the current manifest)" % leftover_n
         print(
-            "Merged %d partial files for %s -> Hist_*_%s_%s.root in %s%s"
+            f"Merged %d partial files for %s -> {campaign.YEAR}_Hist_*_%s_%s.root in %s%s"
             % (
                 len(partial_paths),
                 nickname,
@@ -510,12 +513,12 @@ def write_condor_submit_files(var_name):
     os.makedirs(condor_dir, exist_ok=True)
     os.makedirs(PARTIAL_HIST_DIR, exist_ok=True)
 
-    batch_list_path = os.path.join(condor_dir, "stage1_batch_list_%s.txt" % var_name)
+    batch_list_path = campaign.year_path(condor_dir, "stage1_batch_list_%s.txt" % var_name)
     with open(batch_list_path, "w") as handle:
         for batch in manifest["batches"]:
             handle.write("%d\n" % batch["batch_index"])
 
-    sub_path = os.path.join(condor_dir, "stage1_batches_%s.sub" % var_name)
+    sub_path = campaign.year_path(condor_dir, "stage1_batches_%s.sub" % var_name)
     with open(sub_path, "w") as handle:
         handle.write(
             """universe        = vanilla
@@ -524,7 +527,7 @@ arguments       = %(var)s $(batch_index)
 # Do not write one .out/.err per job on AFS (errno 27 / schedd load).
 output          = /dev/null
 error           = /dev/null
-log             = %(condor_dir)s/stage1_batches_%(var)s.$(ClusterId).log
+log             = %(condor_dir)s/%(year)s_stage1_batches_%(var)s.$(ClusterId).log
 should_transfer_files = NO
 getenv          = True
 environment     = "ZX_JOB_YEAR=%(year)s ZX_JOB_MODE=%(mode)s"

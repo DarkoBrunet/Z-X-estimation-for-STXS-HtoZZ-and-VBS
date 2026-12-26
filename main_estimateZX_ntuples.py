@@ -78,7 +78,7 @@ chunkList = [
 
 
 def _manifest_path(var_name):
-    return os.path.join(PARTIAL_ESTIMATE_DIR, "stage2_batches_%s.json" % var_name)
+    return campaign.year_path(PARTIAL_ESTIMATE_DIR, "stage2_batches_%s.json" % var_name)
 
 
 def _fake_rate_path(fr_tag):
@@ -130,6 +130,7 @@ def write_stage2_manifest(var_name):
         "year": campaign.YEAR,
         "vbs": VBS,
         "lumi_pb": campaign.LUMI_PB,
+        "production": campaign.PRODUCTION,
         "varName": var_name,
         "fr_tags": list(FR_TAG_CHOICES),
         "fake_rate_files": {tag: os.path.basename(_fake_rate_path(tag)) for tag in FR_TAG_CHOICES},
@@ -264,12 +265,12 @@ def write_condor_submit_files(var_name):
     condor_dir = CONDOR_DIR
     os.makedirs(condor_dir, exist_ok=True)
 
-    batch_list_path = os.path.join(condor_dir, "stage2_batch_list_%s.txt" % var_name)
+    batch_list_path = campaign.year_path(condor_dir, "stage2_batch_list_%s.txt" % var_name)
     with open(batch_list_path, "w") as handle:
         for batch in manifest["batches"]:
             handle.write("%d\n" % batch["batch_index"])
 
-    sub_path = os.path.join(condor_dir, "stage2_batches_%s.sub" % var_name)
+    sub_path = campaign.year_path(condor_dir, "stage2_batches_%s.sub" % var_name)
     with open(sub_path, "w") as handle:
         handle.write(
             """universe        = vanilla
@@ -278,7 +279,7 @@ arguments       = %(var)s $(batch_index)
 # Do not write one .out/.err per job on AFS (errno 27 / schedd load).
 output          = /dev/null
 error           = /dev/null
-log             = %(condor_dir)s/stage2_batches_%(var)s.$(ClusterId).log
+log             = %(condor_dir)s/%(year)s_stage2_batches_%(var)s.$(ClusterId).log
 should_transfer_files = NO
 getenv          = True
 environment     = "ZX_JOB_YEAR=%(year)s ZX_JOB_MODE=%(mode)s"

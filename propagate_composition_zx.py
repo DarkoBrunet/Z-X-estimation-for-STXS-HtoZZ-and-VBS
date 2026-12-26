@@ -59,14 +59,14 @@ if VBS:
     TRANSFER_BASE = os.path.join(VBS_DIR, "FR_uncertainty_plots")
     FINAL_DIR = os.path.join(STAGE2_DIR, "final_numbers")
     PUBLIC_PLOT_DIR = os.path.join(VBS_DIR, "ZX_composition")
-    PERPT_MC_FILE = os.path.join(FINAL_DIR, "composition_perpt_mc.root")
+    PERPT_MC_FILE = campaign.year_path(FINAL_DIR, "composition_perpt_mc.root")
 else:
     STAGE1_DIR = os.path.join(HTOZZ_DIR, "stage1")
     STAGE2_DIR = os.path.join(HTOZZ_DIR, "stage2")
     TRANSFER_BASE = os.path.join(HTOZZ_DIR, "FR_uncertainty_plots")
     FINAL_DIR = os.path.join(STAGE2_DIR, "final_numbers")
     PUBLIC_PLOT_DIR = os.path.join(HTOZZ_DIR, "ZX_composition")
-    PERPT_MC_FILE = os.path.join(FINAL_DIR, "composition_perpt_mc.root")
+    PERPT_MC_FILE = campaign.year_path(FINAL_DIR, "composition_perpt_mc.root")
 DEFAULT_TAGS = campaign.VBS_FR_TAGS if VBS else ("nominal", "ge1j", "ge2j")
 DATA_FR_FILES = {tag: stage1_fr_path(STAGE1_DIR, "Data", "ptl3", "Data", tag) for tag in DEFAULT_TAGS}
 WZ_FR_FILES = {tag: stage1_fr_path(STAGE1_DIR, "MC", "ptl3", "WZ", tag) for tag in DEFAULT_TAGS}
@@ -97,6 +97,7 @@ LUMI_LABEL = campaign.LUMI_LABEL
 
 
 def _resolve(basename):
+    basename = campaign.year_path(basename)
     for name in (basename, basename + ".root"):
         path = os.path.join(STAGE2_DIR, name)
         if os.path.isfile(path):
@@ -122,7 +123,7 @@ def _safe_scale(value, factor):
 
 
 def _load_transfer(fr_tag, bin_id="inclusive"):
-    path = os.path.join(TRANSFER_BASE, fr_tag, "FR_CR_transfer.csv")
+    path = campaign.year_path(TRANSFER_BASE, fr_tag, "FR_CR_transfer.csv")
     want = str(bin_id)
     with open(path, "r") as handle:
         rows = [
@@ -265,13 +266,13 @@ def _flavour_F(transfer, weights, cr_kind):
 def _remove_obsolete_plots(plot_dir):
     for stem in OBSOLETE_PLOT_STEMS:
         for extension in (".pdf", ".png", ".C", ".root"):
-            path = os.path.join(plot_dir, stem + extension)
+            path = campaign.year_path(plot_dir, stem + extension)
             if os.path.isfile(path):
                 os.remove(path)
 
 
 def _mc_cr_path(nickname):
-    return os.path.join(STAGE1_DIR, "Hist_MC_ptl3_%s.root" % nickname)
+    return campaign.year_path(STAGE1_DIR, "Hist_MC_ptl3_%s.root" % nickname)
 
 
 def _sum_mc_cr(samples, hist_name, out_name):
@@ -524,7 +525,7 @@ def _draw_tot_band(
     _cms_prelim(canvas)
     canvas._keep = (frame, graph, combined_graph, nominal, legend)
     for ext in campaign.VBS_PLOT_FORMATS if observable else ("pdf", "png"):
-        canvas.SaveAs(out_base + "." + ext)
+        campaign.save_plot(canvas, out_base + "." + ext)
     canvas.Close()
 
 
@@ -755,14 +756,14 @@ def _write_perpt_bands(fr_tag, out_dir, public_dir, channel_data=None, tot_data=
 
     text = "\n".join(lines) + "\n"
     print(text)
-    txt_path = os.path.join(out_dir, "composition_zx_yield_per_pt.txt")
+    txt_path = campaign.year_path(out_dir, "composition_zx_yield_per_pt.txt")
     with open(txt_path, "w") as handle:
         handle.write(text)
     with open(
-        os.path.join(public_dir, "composition_zx_yield_per_pt.txt"), "w"
+        campaign.year_path(public_dir, "composition_zx_yield_per_pt.txt"), "w"
     ) as handle:
         handle.write(text)
-    csv_path = os.path.join(out_dir, "composition_zx_yield_per_pt.csv")
+    csv_path = campaign.year_path(out_dir, "composition_zx_yield_per_pt.csv")
     with open(csv_path, "w") as handle:
         handle.write("\n".join(csv_rows) + "\n")
     _draw_comparison_bands(plot_specs, out_dir, public_dir)
@@ -1051,20 +1052,20 @@ def run_tag(fr_tag):
         zz_file.Close()
 
     text = "\n".join(lines) + "\n"
-    text_path = os.path.join(out_dir, "composition_zx_yield.txt")
+    text_path = campaign.year_path(out_dir, "composition_zx_yield.txt")
     with open(text_path, "w") as handle:
         handle.write(text)
-    with open(os.path.join(public_dir, "composition_zx_yield.txt"), "w") as handle:
+    with open(campaign.year_path(public_dir, "composition_zx_yield.txt"), "w") as handle:
         handle.write(text)
     print(text)
     print("Wrote %s" % text_path)
 
-    csv_path = os.path.join(out_dir, "composition_zx_yield.csv")
+    csv_path = campaign.year_path(out_dir, "composition_zx_yield.csv")
     with open(csv_path, "w") as handle:
         handle.write("\n".join(csv_rows) + "\n")
 
-    root_path = os.path.join(out_dir, "composition_zx_yield.root")
-    root_file = ROOT.TFile(root_path, "RECREATE")
+    root_path = campaign.year_path(out_dir, "composition_zx_yield.root")
+    root_file = campaign.create_root(root_path)
     for name, hist in stored.items():
         written = hist.Clone(name)
         written.SetDirectory(root_file)
@@ -1103,11 +1104,11 @@ def _vbs_templates(tag, plot_channels, draw):
     """Save all per-pT bands separately from the unchanged nominal data errors."""
     directory = os.path.join(FINAL_DIR, "composition_" + tag)
     os.makedirs(directory, exist_ok=True)
-    path = os.path.join(directory, "vbs_templates.root")
-    summary = os.path.join(directory, "vbs_perpt.csv")
+    path = campaign.year_path(directory, "vbs_templates.root")
+    summary = campaign.year_path(directory, "vbs_perpt.csv")
     with ROOT.TFile.Open(PERPT_MC_FILE, "READ") as source, \
-            ROOT.TFile.Open(os.path.join(FINAL_DIR, "estimate_final_numbers.root"), "READ") as data, \
-            ROOT.TFile.Open(path + ".part", "RECREATE") as output, \
+            ROOT.TFile.Open(campaign.year_path(FINAL_DIR, "estimate_final_numbers.root"), "READ") as data, \
+            campaign.create_root(path + ".part") as output, \
             open(summary + ".part", "w", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(("category", "observable", "channel", "variant", "data", "mc_z1l",
@@ -1164,9 +1165,9 @@ def _export_vbs(tag, directory, native=False):
                 return self.keys()
 
     os.makedirs(directory, exist_ok=True)
-    path = os.path.join(directory, f"ZX_{campaign.YEAR}_{tag}.root")
-    with ROOT.TFile.Open(os.path.join(FINAL_DIR, "estimate_final_numbers.root"), "READ") as data, \
-            ROOT.TFile.Open(path + ".part", "RECREATE") as output:
+    path = campaign.year_path(directory, f"ZX_{tag}.root")
+    with ROOT.TFile.Open(campaign.year_path(FINAL_DIR, "estimate_final_numbers.root"), "READ") as data, \
+            campaign.create_root(path + ".part") as output:
         for cat in campaign.VBS_CATEGORIES:
             # nano2hists books the inclusive sample twice, with and without a prefix.
             prefixes = ("", cat + "/") if cat == campaign.VBS_CATEGORIES[0] else (cat + "/",)

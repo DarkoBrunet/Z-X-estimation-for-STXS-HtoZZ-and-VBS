@@ -49,7 +49,7 @@ HTOZZ_DIR = campaign.HTOZZ_DIR
 if VBS:
     STAGE1_DIR = os.path.join(VBS_DIR, "ROOT_FILES")
     TRANSFER_BASE = os.path.join(VBS_DIR, "FR_uncertainty_plots")
-    MANIFEST_PATH = os.path.join(
+    MANIFEST_PATH = campaign.year_path(
         STAGE1_DIR, "partials_stage1", "stage1_batches_ptl3.json"
     )
     OUT_DIR = os.path.join(STAGE1_DIR, "final_numbers")
@@ -61,7 +61,7 @@ if VBS:
 else:
     STAGE1_DIR = os.path.join(HTOZZ_DIR, "stage1")
     TRANSFER_BASE = os.path.join(HTOZZ_DIR, "FR_uncertainty_plots")
-    MANIFEST_PATH = os.path.join(
+    MANIFEST_PATH = campaign.year_path(
         STAGE1_DIR, "partials", "stage1_batches_ptl3.json"
     )
     OUT_DIR = os.path.join(HTOZZ_DIR, "stage2", "final_numbers")
@@ -72,7 +72,7 @@ else:
     CONDOR_SUBDIR = "composition_perpt_htozz"
 DATA_FR_FILES = {tag: stage1_fr_path(STAGE1_DIR, "Data", "ptl3", "Data", tag) for tag in FR_TAGS}
 PARTIAL_DIR = os.path.join(OUT_DIR, "composition_perpt_partials")
-MERGED_PATH = os.path.join(OUT_DIR, "composition_perpt_mc.root")
+MERGED_PATH = campaign.year_path(OUT_DIR, "composition_perpt_mc.root")
 MC_NICKNAMES = ("DY50", "TT", "WZ", "ZZ")
 CHANNELS = campaign.VBS_CHANNELS
 KINDS = (
@@ -160,7 +160,7 @@ def _build_fr_hists(category):
         data_file = ROOT.TFile.Open(DATA_FR_FILES[fr_tag], "READ")
         if not data_file or data_file.IsZombie():
             raise RuntimeError("Cannot open %s" % DATA_FR_FILES[fr_tag])
-        csv_path = os.path.join(campaign.transfer_dir(TRANSFER_BASE, fr_tag, category), "FR_CR_transfer.csv")
+        csv_path = campaign.year_path(campaign.transfer_dir(TRANSFER_BASE, fr_tag, category), "FR_CR_transfer.csv")
         rows = []
         with open(csv_path, "r") as handle:
             rows = [
@@ -388,7 +388,7 @@ def _worker(payload):
             )
     out_path = payload["out_path"]
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    tfile = ROOT.TFile(out_path, "RECREATE")
+    tfile = campaign.create_root(out_path)
     for hist in hists.values():
         hist.SetDirectory(tfile)
         hist.Write()
@@ -411,7 +411,7 @@ def merge_partials(partial_paths, out_path):
                 if not campaign.same_axis(target, source) or not target.Add(source):
                     raise RuntimeError("Incompatible histogram %s in %s" % (name, path))
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    out = ROOT.TFile(out_path, "RECREATE")
+    out = campaign.create_root(out_path)
     for hist in total.values():
         hist.SetDirectory(out)
         hist.Write()
@@ -436,7 +436,7 @@ def run_fill(workers, max_batches=0, nicknames=None, worker_id=None, merge_only=
             {
                 "worker_id": i,
                 "jobs": group,
-                "out_path": os.path.join(PARTIAL_DIR, "worker_%d.root" % i),
+                "out_path": campaign.year_path(PARTIAL_DIR, "worker_%d.root" % i),
             }
         )
     if merge_only:
@@ -488,9 +488,9 @@ def write_condor_submit(n_workers=16):
         CONDOR_SUBDIR,
     )
     os.makedirs(condor_dir, exist_ok=True)
-    wrapper = os.path.join(condor_dir, "run_composition_perpt_batch.sh")
-    sub_path = os.path.join(condor_dir, "composition_perpt.sub")
-    batch_list = os.path.join(condor_dir, "worker_ids.txt")
+    wrapper = campaign.year_path(condor_dir, "run_composition_perpt_batch.sh")
+    sub_path = campaign.year_path(condor_dir, "composition_perpt.sub")
+    batch_list = campaign.year_path(condor_dir, "worker_ids.txt")
     with open(batch_list, "w") as handle:
         for i in range(int(n_workers)):
             handle.write("%d\n" % i)
@@ -514,7 +514,7 @@ executable      = %(wrapper)s
 arguments       = $(worker_id)
 output          = /dev/null
 error           = /dev/null
-log             = %(condor_dir)s/composition_perpt.$(ClusterId).log
+log             = %(condor_dir)s/%(year)s_composition_perpt.$(ClusterId).log
 should_transfer_files = NO
 getenv          = True
 environment     = "ZX_JOB_YEAR=%(year)s ZX_JOB_MODE=%(mode)s"

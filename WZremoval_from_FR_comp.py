@@ -55,7 +55,7 @@ def _write_wz_removed(data_path, wz_path, out_path, required=False):
     d_ME.Add(_clone_required(wz_file, "Data_FRmu_EE_d"), -1)
     divide_fake_rate(n_ME, d_ME)
 
-    out_file = ROOT.TFile(out_path, "RECREATE")
+    out_file = campaign.create_root(out_path)
     ROOT.TNamed("FR_stat_method", "nested_v1").Write()
     n_EB.SetName("Data_FRel_EB")
     n_EB.Write()
@@ -75,9 +75,9 @@ def _write_wz_removed(data_path, wz_path, out_path, required=False):
 print("WZ removal stage-1 directory: %s (VBS=%s)" % (STAGE1_DIR, VBS))
 
 _write_wz_removed(
-    os.path.join(STAGE1_DIR, "Hist_Data_ptl3_Data.root"),
-    os.path.join(STAGE1_DIR, "Hist_MC_ptl3_WZ.root"),
-    os.path.join(STAGE1_DIR, "Hist_Data_ptl3_WZremoved.root"),
+    campaign.year_path(STAGE1_DIR, "Hist_Data_ptl3_Data.root"),
+    campaign.year_path(STAGE1_DIR, "Hist_MC_ptl3_WZ.root"),
+    campaign.year_path(STAGE1_DIR, "Hist_Data_ptl3_WZremoved.root"),
     required=True,
 )
 

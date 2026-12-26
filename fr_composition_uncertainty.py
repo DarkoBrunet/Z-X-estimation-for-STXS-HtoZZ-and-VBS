@@ -46,10 +46,10 @@ from analyzeZX import stage1_fr_path
 VBS = True
 
 HTOZZ_HIST_ID_DIR = os.path.join(campaign.HTOZZ_DIR, "stage1")
-HTOZZ_DATA_FR_FILE = os.path.join(
+HTOZZ_DATA_FR_FILE = campaign.year_path(
     HTOZZ_HIST_ID_DIR, "Hist_Data_ptl3_Data.root"
 )
-HTOZZ_WZ_REMOVED_FR_FILE = os.path.join(
+HTOZZ_WZ_REMOVED_FR_FILE = campaign.year_path(
     HTOZZ_HIST_ID_DIR, "Hist_Data_ptl3_WZremoved.root"
 )
 VBS_HIST_ID_DIR = os.path.join(campaign.VBS_DIR, "ROOT_FILES")
@@ -412,7 +412,7 @@ def compute_residual_prompt_sf(files, tex_handle):
             % (flavour, num, den, sf, sf_err, 100.0 * sf)
         )
 
-    txt_path = os.path.join(OUT_DIR, "FR_residual_prompt_sf.txt")
+    txt_path = campaign.year_path(OUT_DIR, "FR_residual_prompt_sf.txt")
     with open(txt_path, "w") as text_handle:
         text_handle.write(
             "Residual-prompt scale factor (Z+1L denominator)\n"
@@ -740,9 +740,9 @@ def _draw_id_stack(h_prompt, h_fake, h_conv, h_bdfake, out_base, header, xtitle,
     stack.SetMaximum(1.35 * ymax)
     leg.Draw("goff")
     _cms_prelim(c)
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".pdf"))
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".C"))
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".root"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".pdf"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".C"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".root"))
 
 
 def _draw_fr_origin_overlay(fr_prompt, fr_fake, fr_conv, fr_bdfake, region, var_name):
@@ -795,9 +795,9 @@ def _draw_fr_origin_overlay(fr_prompt, fr_fake, fr_conv, fr_bdfake, region, var_
     category_label.SetTextSize(0.035)
     category_label.Draw()
     out_base = "FR_%s_%s" % (var_name, region)
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".pdf"))
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".C"))
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".root"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".pdf"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".C"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".root"))
 
 
 def _style_fr_curve(hist, color, marker, label, legend):
@@ -862,9 +862,9 @@ def _draw_z1l_prompt_subtraction_study(region, curves):
     leg.Draw("goff")
     _cms_prelim(c)
     out_base = "FR_Z1L_prompt_study_" + region
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".pdf"))
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".C"))
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".root"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".pdf"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".C"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".root"))
     c._z1l_prompt_study_keep = styled + (leg,)
 
 
@@ -1153,9 +1153,9 @@ def _draw_cr_prompt_subtraction_study(
     leg.Draw("goff")
     _cms_prelim(c)
     out_base = "FR_%s_prompt_study_%s" % (cr_kind, region)
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".pdf"))
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".C"))
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".root"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".pdf"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".C"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".root"))
     c._cr_prompt_study_keep = styled + (leg,)
 
 
@@ -1186,9 +1186,9 @@ def _draw_vbs_transfer_curves(region, styled):
     _cms_prelim(c)
     c._vbs_transfer_keep = tuple(styled) + (leg,)
     out_base = "FR_CR_transfer_" + region
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".pdf"))
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".C"))
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".root"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".pdf"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".C"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".root"))
 
 
 def _draw_vbs_transfer_ratio(region, kappa_2p2f, kappa_3p1f):
@@ -1256,9 +1256,9 @@ def _draw_vbs_transfer_ratio(region, kappa_2p2f, kappa_3p1f):
         leg,
     )
     out_base = "FR_CR_transfer_ratio_" + region
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".pdf"))
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".C"))
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".root"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".pdf"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".C"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".root"))
 
 
 def _draw_vbs_data_band(region, cr_kind, tag_label, data_fr, band):
@@ -1324,9 +1324,9 @@ def _draw_vbs_data_band(region, cr_kind, tag_label, data_fr, band):
     _cms_prelim(c)
     c._vbs_band_keep = (frame, data_fr, band, leg)
     out_base = "FR_data_band_%s_%s" % (cr_kind, region)
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".pdf"))
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".C"))
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".root"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".pdf"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".C"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".root"))
 
 
 def _draw_z1l_closure(region, curves):
@@ -1369,9 +1369,9 @@ def _draw_z1l_closure(region, curves):
     leg.Draw("goff")
     _cms_prelim(c)
     out_base = "FR_Z1L_closure_" + region
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".pdf"))
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".C"))
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".root"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".pdf"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".C"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".root"))
 
 
 def _draw_composition_fr_summary(region, titles, values, uerrs, lerrs):
@@ -1481,9 +1481,9 @@ def _draw_composition_fr_summary(region, titles, values, uerrs, lerrs):
     )
     _cms_prelim(c)
     out_base = "FR_composition_" + region
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".pdf"))
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".C"))
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".root"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".pdf"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".C"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".root"))
 
 
 def _draw_flavour_combined_fr_summary(region_entries):
@@ -1574,9 +1574,9 @@ def _draw_flavour_combined_fr_summary(region_entries):
     )
     _cms_prelim(c)
     out_base = "FR_composition_flavour_combined"
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".pdf"))
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".C"))
-    c.SaveAs(os.path.join(OUT_DIR, out_base + ".root"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".pdf"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".C"))
+    campaign.save_plot(c, os.path.join(OUT_DIR, out_base + ".root"))
 
 
 def _write_composition_summary_latex(handle, summaries):
@@ -2123,8 +2123,8 @@ def compute_htozz_composition_summary(files, categor_perc, tex_handle):
     wz_removed_file = _open_required_file(HTOZZ_WZ_REMOVED_FR_FILE)
     summaries = {}
 
-    root_path = os.path.join(OUT_DIR, "FR_composition_summary.root")
-    root_file = ROOT.TFile(root_path, "RECREATE")
+    root_path = campaign.year_path(OUT_DIR, "FR_composition_summary.root")
+    root_file = campaign.create_root(root_path)
 
     try:
         for region in FR_REGIONS:
@@ -2255,7 +2255,7 @@ def compute_htozz_composition_summary(files, categor_perc, tex_handle):
 
     _write_composition_summary_latex(tex_handle, summaries)
 
-    text_path = os.path.join(OUT_DIR, "FR_composition_summary.txt")
+    text_path = campaign.year_path(OUT_DIR, "FR_composition_summary.txt")
     with open(text_path, "w") as text_handle:
         text_handle.write(
             "CR truth composition counts the actual failing Z2 lepton(s).\n"
@@ -2443,10 +2443,10 @@ def compute_vbs_cr_transfer(origin_files, cr_files, fr_tag, category=None):
 
     data_path = _wz_removed_data_path(fr_tag)
     data_file = _open_required_file(data_path)
-    root_path = os.path.join(OUT_DIR, "FR_CR_transfer.root")
-    csv_path = os.path.join(OUT_DIR, "FR_CR_transfer.csv")
-    text_path = os.path.join(OUT_DIR, "FR_CR_transfer_summary.txt")
-    root_file = ROOT.TFile(root_path, "RECREATE")
+    root_path = campaign.year_path(OUT_DIR, "FR_CR_transfer.root")
+    csv_path = campaign.year_path(OUT_DIR, "FR_CR_transfer.csv")
+    text_path = campaign.year_path(OUT_DIR, "FR_CR_transfer_summary.txt")
+    root_file = campaign.create_root(root_path)
     if not root_file or root_file.IsZombie():
         data_file.Close()
         raise RuntimeError("Cannot create ROOT output: %s" % root_path)
@@ -2759,14 +2759,14 @@ def _remove_obsolete_plot_files():
     for prefix in prefixes:
         for region in FR_REGIONS:
             for extension in (".pdf", ".png", ".C", ".root"):
-                path = os.path.join(OUT_DIR, prefix + region + extension)
+                path = campaign.year_path(OUT_DIR, prefix + region + extension)
                 if os.path.exists(path):
                     os.remove(path)
                     print("Removed obsolete output %s" % path)
     for cr_kind in ("2P2F", "3P1F"):
         for region in FR_REGIONS:
             for extension in (".pdf", ".png", ".C", ".root"):
-                path = os.path.join(
+                path = campaign.year_path(
                     OUT_DIR, "FR_data_band_%s_%s%s" % (cr_kind, region, extension)
                 )
                 if os.path.exists(path):
@@ -2801,7 +2801,7 @@ def main():
         analysis_files = origin_files
         composition_files = cr_files
 
-        tex_path = os.path.join(
+        tex_path = campaign.year_path(
             OUT_DIR, "FR_composition_uncertainty_tables.tex"
         )
         with open(tex_path, "w") as tex_handle:
