@@ -1100,11 +1100,15 @@ def _vbs_perpt_predictions(source, tag, category, obs, variant):
     return predictions
 
 
+def _vbs_template_path(tag):
+    return campaign.year_path(FINAL_DIR, "composition_" + tag, f"ZX_{tag}_vbs_templates.root")
+
+
 def _vbs_templates(tag, plot_channels, draw):
     """Save all per-pT bands separately from the unchanged nominal data errors."""
     directory = os.path.join(FINAL_DIR, "composition_" + tag)
     os.makedirs(directory, exist_ok=True)
-    path = campaign.year_path(directory, "vbs_templates.root")
+    path = _vbs_template_path(tag)
     summary = campaign.year_path(directory, "vbs_perpt.csv")
     with ROOT.TFile.Open(PERPT_MC_FILE, "READ") as source, \
             ROOT.TFile.Open(campaign.year_path(FINAL_DIR, "estimate_final_numbers.root"), "READ") as data, \
@@ -1154,19 +1158,15 @@ def _vbs_templates(tag, plot_channels, draw):
     print("Wrote", path, summary)
 
 
-def _export_vbs(tag, directory, native=False):
-    """Export data-driven central shapes only. MC composition alternatives stay separate."""
-    if native:
-        from ZZVBS_analysis.Analysis.utils import write_resultmap
-
-        # Same nominal-only protocol as nano2hists.py with --no-syst.
-        class ResultMap(dict):
-            def GetKeys(self):
-                return self.keys()
-
+def _export_vbs(tag, directory):
+    """Export nominal shapes and one per-pT composition envelope from the same run."""
+    # Combined 2P2F + 3P1F mix, WZ removed, residual prompt retained.
+    # Match write_resultmap's <observable>_<hyphenated nuisance>_<Up/Dn> keys.
+    mix = "combined_leftover"
+    nuisance = "CMS-ZX-composition"
     os.makedirs(directory, exist_ok=True)
     path = campaign.year_path(directory, f"ZX_{tag}.root")
-    with ROOT.TFile.Open(campaign.year_path(FINAL_DIR, "estimate_final_numbers.root"), "READ") as data, \
+    with ROOT.TFile.Open(_vbs_template_path(tag), "READ") as data, \
             campaign.create_root(path + ".part") as output:
         for cat in campaign.VBS_CATEGORIES:
             # nano2hists books the inclusive sample twice, with and without a prefix.
@@ -1178,26 +1178,25 @@ def _export_vbs(tag, directory, native=False):
                         continue  # individual Z daughters are top-level only
                     channels = ("all", *campaign.VBS_CHANNELS) if not prefix and obs == "ZZ_mass" else ("all",)
                     for ch in channels:
-                        key = campaign.zx_key(cat, obs, "tot", ch, tag)
                         name = obs if ch == "all" else obs + "_" + ch
-                        h = _clone(data, key, name)
-                        if (h.GetNbinsX(), h.GetXaxis().GetXmin(), h.GetXaxis().GetXmax()) != bins:
-                            raise RuntimeError("Unexpected binning for " + key)
-                        if any(not math.isfinite(x) for i in range(h.GetNbinsX() + 2)
-                               for x in (h.GetBinContent(i), h.GetBinError(i))):
-                            raise RuntimeError("Non-finite template " + key)
-                        h.SetTitle("")
-                        campaign.vbs_axis(h, obs)
-                        if native:
-                            # Older ZZVBS writers call Write() and return None.
-                            # Use a real ROOT directory and verify the key there.
-                            if not target.cd():
-                                raise RuntimeError("Cannot select " + target.GetPath())
-                            write_resultmap(ResultMap(nominal=h))
-                            if not target.GetKey(name):
-                                raise RuntimeError("Failed to write " + prefix + name)
-                        elif target.WriteTObject(h, name) <= 0:
-                            raise RuntimeError("Failed to write " + name)
+                        shapes = [(f"nominal_{ch}", name)]
+                        # nano2hists.py skips variations for individual Z daughters.
+                        if not obs.startswith(campaign.VBS_LEPTON_ROLES):
+                            shapes.extend((f"{mix}_{ch}_{direction}", f"{name}_{nuisance}_{suffix}")
+                                          for direction, suffix in (("up", "Up"), ("down", "Dn")))
+                        for source, out_name in shapes:
+                            key = f"{cat}/{obs}/{source}"
+                            h = _clone(data, key, out_name)
+                            axis = h.GetXaxis()
+                            if (h.GetNbinsX(), axis.GetXmin(), axis.GetXmax()) != bins or axis.GetXbins().GetSize():
+                                raise RuntimeError("Unexpected binning for " + key)
+                            if any(not math.isfinite(x) for i in range(h.GetNbinsX() + 2)
+                                   for x in (h.GetBinContent(i), h.GetBinError(i))):
+                                raise RuntimeError("Non-finite template " + key)
+                            h.SetTitle("")
+                            campaign.vbs_axis(h, obs)
+                            if target.WriteTObject(h, out_name) <= 0:
+                                raise RuntimeError("Failed to write " + prefix + out_name)
     os.replace(path + ".part", path)
     print("Wrote", path)
 
@@ -1212,15 +1211,15 @@ def main():
                             default=campaign.VBS_PLOT_CHANNELS, help="Channels for new band plots")
         parser.add_argument("--no-band-plots", action="store_true", help="Skip additional VBS band plots")
         parser.add_argument("--export-vbs", action="store_true",
-                            help="Only export central histograms using the installed ZZVBS_analysis writer")
-        parser.add_argument("--export-dir", help="Override the native VBShisto destination")
+                            help="Re-export nominal and composition shapes from existing VBS templates")
+        parser.add_argument("--export-dir", help="Override the VBShisto destination")
     args = parser.parse_args()
     tags = args.tags or list(DEFAULT_TAGS)
     if not set(tags).issubset(ESTIMATE_FILES):
         parser.error("Unknown FR tag")
     if VBS and args.export_vbs:
         for tag in args.tags or [campaign.VBS_DEFAULT_FR]:
-            _export_vbs(tag, args.export_dir or os.path.join(FINAL_DIR, "VBShisto"), native=True)
+            _export_vbs(tag, args.export_dir or os.path.join(FINAL_DIR, "VBShisto"))
         return 0
     if VBS and args.export_dir:
         parser.error("--export-dir requires --export-vbs")
@@ -1230,7 +1229,7 @@ def main():
         run_tag(tag)
         if VBS:
             _vbs_templates(tag, args.channels, not args.no_band_plots)
-            _export_vbs(tag, os.path.join(FINAL_DIR, "portable"))
+            _export_vbs(tag, os.path.join(FINAL_DIR, "VBShisto"))
     return 0
 
 
