@@ -348,7 +348,12 @@ def _vbs_jet_categories(event, values=None, leptons=()):
     if j1.Eta() * j2.Eta() >= 0:
         return ()
     if values is not None:
-        values.update(nJets=event.nCleanedJetsPt30, nJetGood=n_good, mj1j2=mjj,
+        # PyROOT can expose a byte counter as a character. Fill the numeric
+        # jet bin, otherwise TH1.Fill interprets the character as a bin label.
+        n_cleaned = event.nCleanedJetsPt30
+        if isinstance(n_cleaned, (str, bytes)):
+            n_cleaned = ord(n_cleaned)
+        values.update(nJets=int(n_cleaned), nJetGood=n_good, mj1j2=mjj,
                       absdetajj=abs(j1.Eta() - j2.Eta()), j1j2eta_product=j1.Eta() * j2.Eta())
         for j, jet in enumerate(jets, 1):
             values["j%d_pt" % j] = jet.Pt()
