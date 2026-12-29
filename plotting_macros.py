@@ -36,9 +36,17 @@ else:
     FR_MZ1_PLOT_DIR = os.path.join(PLOT_BASE_DIR, "FR_mZ1_plots")
 
 
+VBS_SELECTION_LABELS = {
+    "VBSincl": "VBS inclusive selection",
+    "VBSloose": "VBS loose selection",
+    "VBStight": "VBS tight selection",
+}
+
+
 def _draw_analysis_mode(canvas, category=None):
     canvas.cd()
-    label = ROOT.TLatex(0.16, 0.88, category or ("VBS" if VBS else "HtoZZ"))
+    mode = category or ("VBS" if VBS else "HtoZZ")
+    label = ROOT.TLatex(0.16, 0.88, VBS_SELECTION_LABELS.get(mode, mode))
     label.SetNDC()
     label.SetTextFont(42)
     label.SetTextSize(0.03)
