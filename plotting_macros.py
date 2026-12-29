@@ -708,10 +708,10 @@ FR_SR_ZX_LABELS = {
     "ge1j": "Z+X estimate (#geq1 jet FR)",
     "ge2j": "Z+X estimate (#geq2 jet FR)",
 }
-FR_SR_TOTAL_LABELS = {
-    "nominal": "Estimated from data",
-    "ge1j": "Estimated from data (#geq1 jet FR)",
-    "ge2j": "Estimated from data (#geq2 jet FR)",
+FR_SR_SAMPLES = {
+    "nominal": "inclusive in jets",
+    "ge1j": "#geq 1 jet",
+    "ge2j": "#geq 2 jets",
 }
 
 
@@ -763,10 +763,80 @@ def _build_sr_input_histograms(estimate_basename="estimateZXData", zz_basename="
     return h3, h2
 
 
+def _draw_sr_spectrum(name, category, fr_tag, suffix, primary, secondary=None):
+    """Share the m4l layout between the weighted inputs and the total estimate."""
+    canvas = ROOT.TCanvas("c1_" + name, "myPlots", 0, 67, 600, 600)
+    canvas.SetMargin(0.15, 0.05, 0.13, 0.05)
+    canvas.SetTicks(1, 1)
+    inputs = secondary is not None
+    series = [(primary, "#185A89" if inputs else "#183B60", 20)]
+    if inputs:
+        series.append((secondary, "#B44B21", 25))
+
+    _style_m4l_axis(primary, m4l_plot_config())
+    for axis, offset in ((primary.GetXaxis(), 1.0), (primary.GetYaxis(), 1.25)):
+        axis.SetLabelFont(42)
+        axis.SetLabelSize(0.044)
+        axis.SetTitleFont(42)
+        axis.SetTitleSize(0.054)
+        axis.SetTitleOffset(offset)
+
+    # Leave room above the largest statistical error bar.
+    peak = max(h.GetBinContent(i) + h.GetBinError(i)
+               for h, _, _ in series for i in range(1, h.GetNbinsX() + 1))
+    primary.SetMinimum(0.)
+    primary.SetMaximum(1.25 * peak if peak > 0 else 1.)
+    for h, color, marker in series:
+        h.SetStats(False)
+        h.SetTitle("")
+        h.SetLineColor(TColor.GetColor(color))
+        h.SetMarkerColor(h.GetLineColor())
+        h.SetMarkerStyle(marker)
+        h.SetMarkerSize(0.95)
+        h.SetLineWidth(2)
+        h.SetFillStyle(0)
+        h.Draw("E1" if h is primary else "E1 SAME")
+
+    mode = category or ("VBS" if VBS else "HtoZZ")
+    selection = VBS_SELECTION_LABELS.get(mode, mode)
+    channel = suffix.lstrip("_").replace("mu", "#mu")
+    title = "Weighted Z+X inputs" if inputs else "Total Z+X estimate"
+    if channel:
+        title += " (" + channel + ")"
+    sample = FR_SR_SAMPLES[fr_tag]
+    text = ROOT.TLatex()
+    text.SetNDC()
+    for x, y, font, size, align, label in (
+        (0.15, 0.96, 61, 0.0375, 11, "CMS"),
+        (0.23, 0.96, 52, 0.0285, 11, "Preliminary"),
+        (0.95, 0.96, 42, 0.030, 31, campaign.LUMI_LABEL),
+        (0.42, 0.865, 62, 0.036, 11, title),
+        (0.42, 0.807, 42, 0.032, 11, selection),
+        (0.42, 0.754, 42, 0.030, 11, "Fake rates from Z + #it{l} (" + sample + ")"),
+    ):
+        text.SetTextFont(font)
+        text.SetTextSize(size)
+        text.SetTextAlign(align)
+        text.DrawLatex(x, y, label)
+
+    if inputs:
+        legend = ROOT.TLegend(0.41, 0.58, 0.93, 0.72)
+        legend.SetBorderSize(0)
+        legend.SetFillStyle(0)
+        legend.SetTextFont(42)
+        legend.SetTextSize(0.032)
+        legend.SetMargin(0.20)
+        legend.AddEntry(primary, "3P1F (ZZ subtracted)", "lep")
+        legend.AddEntry(secondary, "2P2F", "lep")
+        legend.Draw()
+        canvas._sr_legend = legend
+    canvas.RedrawAxis()
+    return canvas
+
+
 def SRInputPlot(category=None):
     """Overlay the weighted SR 3P1F and 2P2F inputs before the final bin-by-bin prescription."""
     prefix = campaign.category_prefix(category)
-    m4l_cfg = m4l_plot_config()
     plot_specs = [
         ("SR_inputs", ""),
         ("SR_inputs_4e", "_4e"),
@@ -781,7 +851,6 @@ def SRInputPlot(category=None):
             continue
         data_base, zz_base = _fr_sr_estimate_basenames(fr_tag)
         fr_suffix = _fr_sr_file_suffix(fr_tag)
-        method_label = FR_SR_METHOD_LABELS[fr_tag]
         sr_3p1f, sr_2p2f = _build_sr_input_histograms(data_base, zz_base, category)
 
         for plot_label, suffix in plot_specs:
@@ -792,73 +861,7 @@ def SRInputPlot(category=None):
             h3.SetDirectory(0)
             h2.SetDirectory(0)
 
-            c1 = ROOT.TCanvas("c1_" + out_label, "myPlots", 0, 67, 600, 600)
-            leg = ROOT.TLegend(0.42, 0.55, 0.95, 0.85)
-            leg.SetBorderSize(0)
-            leg.SetFillStyle(0)
-            leg.SetTextFont(42)
-            leg.SetTextSize(0.032)
-
-            flavor = plot_label.replace("SR_inputs", "").strip("_")
-            title = "SR weighted inputs"
-            if flavor:
-                title += " " + flavor
-            if method_label:
-                title += " (" + method_label + ")"
-            entry = leg.AddEntry("NULL", title, "h")
-            entry.SetTextFont(62)
-
-            ROOT.gStyle.SetOptFit(1)
-            ROOT.gStyle.SetOptStat(0)
-            ROOT.gStyle.SetOptTitle(0)
-            c1.SetFillColor(0)
-            c1.SetBorderMode(0)
-            c1.SetBorderSize(2)
-            c1.SetTickx(1)
-            c1.SetTicky(1)
-            c1.SetLeftMargin(0.15)
-            c1.SetRightMargin(0.05)
-            c1.SetTopMargin(0.05)
-            c1.SetBottomMargin(0.13)
-            c1.SetFrameFillStyle(0)
-            c1.SetFrameBorderMode(0)
-
-            h3.SetLineColor(TColor.GetColor("#D55E00"))
-            h3.SetMarkerColor(TColor.GetColor("#D55E00"))
-            h3.SetMarkerStyle(20)
-            h3.SetLineWidth(2)
-            h3.SetFillStyle(0)
-            h2.SetLineColor(TColor.GetColor("#0072B2"))
-            h2.SetMarkerColor(TColor.GetColor("#0072B2"))
-            h2.SetMarkerStyle(24)
-            h2.SetLineWidth(2)
-            h2.SetFillStyle(0)
-
-            _style_m4l_axis(h3, m4l_cfg)
-            h3.GetYaxis().SetLabelFont(42)
-            h3.GetYaxis().SetLabelSize(0.05)
-            h3.GetYaxis().SetTitleSize(0.06)
-            h3.GetYaxis().SetTitleOffset(1.25)
-            h3.GetYaxis().SetTitleFont(42)
-            h3.GetYaxis().SetRangeUser(0, 1.3 * max(h3.GetMaximum(), h2.GetMaximum(), 1.0))
-
-            h3.Draw("e1 goff")
-            h2.Draw("same e1 goff")
-            leg.AddEntry(h3, "3P1F - ZZ prompt", "lep")
-            leg.AddEntry(h2, "2P2F", "lep")
-            leg.Draw("goff")
-
-            tex1 = ROOT.TLatex(0.95, 0.96, campaign.LUMI_LABEL)
-            tex1.SetNDC(); tex1.SetTextAlign(31); tex1.SetTextFont(42); tex1.SetTextSize(0.03); tex1.SetLineWidth(2)
-            tex1.Draw("goff")
-            tex2 = ROOT.TLatex(0.15, 0.96, "CMS")
-            tex2.SetNDC(); tex2.SetTextFont(61); tex2.SetTextSize(0.0375); tex2.SetLineWidth(2)
-            tex2.Draw("goff")
-            tex3 = ROOT.TLatex(0.23, 0.96, "Preliminary")
-            tex3.SetNDC(); tex3.SetTextFont(52); tex3.SetTextSize(0.0285); tex3.SetLineWidth(2)
-            tex3.Draw("goff")
-
-            _draw_analysis_mode(c1, category)
+            c1 = _draw_sr_spectrum(prefix + out_label, category, fr_tag, suffix, h3, h2)
             campaign.save_plot(c1, SR_PLOT_DIR + "/" + prefix + out_label + "_auto.pdf")
             campaign.save_plot(c1, SR_PLOT_DIR + "/m" + prefix + out_label + "_auto.C")
             campaign.save_plot(c1, SR_PLOT_DIR + "/" + prefix + out_label + "_auto.root")
@@ -1128,7 +1131,6 @@ def SRPlot():
 
 def SRTotalPlot(category=None):
     prefix = campaign.category_prefix(category)
-    m4l_cfg = m4l_plot_config()
     plot_specs = [
         ("SR_total", ""),
         ("SR_total_4e", "_4e"),
@@ -1143,8 +1145,6 @@ def SRTotalPlot(category=None):
             continue
         data_base, zz_base = _fr_sr_estimate_basenames(fr_tag)
         fr_suffix = _fr_sr_file_suffix(fr_tag)
-        total_label = FR_SR_TOTAL_LABELS[fr_tag]
-        method_label = FR_SR_METHOD_LABELS[fr_tag]
         sr_tot = _build_sr_tot_histograms(data_base, zz_base, category)
 
         for plot_label, sr_suffix in plot_specs:
@@ -1154,104 +1154,7 @@ def SRTotalPlot(category=None):
             zxPlot.SetDirectory(0)
             print("Z+X total " + out_label + " := " + str(zxPlot.Integral()))
 
-            c1 = ROOT.TCanvas("c1_" + out_label, "myPlots", 0, 67, 600, 600)
-            leg = ROOT.TLegend(0.40, 0.55, 0.95, 0.85)
-            leg.SetBorderSize(0)
-            leg.SetLineColor(1)
-            leg.SetLineStyle(1)
-            leg.SetLineWidth(1)
-            leg.SetFillColor(0)
-            leg.SetFillStyle(0)
-            leg.SetTextFont(42)
-            leg.SetTextSize(0.032)
-
-            flavor_label = plot_label.replace("SR_total", "").strip("_")
-            leg_title = "Total Z+X" if not flavor_label else "Total Z+X " + flavor_label
-            if method_label:
-                leg_title += " (" + method_label + ")"
-            entry = leg.AddEntry("NULL", leg_title, "h")
-            entry.SetLineColor(1)
-            entry.SetLineStyle(1)
-            entry.SetLineWidth(1)
-            entry.SetMarkerColor(1)
-            entry.SetMarkerStyle(21)
-            entry.SetMarkerSize(1)
-            entry.SetTextFont(62)
-
-            ROOT.gStyle.SetOptFit(1)
-            ROOT.gStyle.SetOptStat(0)
-            ROOT.gStyle.SetOptTitle(0)
-            c1.SetFillColor(0)
-            c1.SetBorderMode(0)
-            c1.SetBorderSize(2)
-            c1.SetTickx(1)
-            c1.SetTicky(1)
-            c1.SetLeftMargin(0.15)
-            c1.SetRightMargin(0.05)
-            c1.SetTopMargin(0.05)
-            c1.SetBottomMargin(0.13)
-            c1.SetFrameFillStyle(0)
-            c1.SetFrameBorderMode(0)
-            c1.SetFrameFillStyle(0)
-            c1.SetFrameBorderMode(0)
-
-            zxPlot.SetLineColor(ROOT.kRed - 7)
-            zxPlot.SetLineWidth(2)
-            zxPlot.SetFillStyle(0)
-            zxPlot.SetMarkerStyle(20)
-            zxPlot.SetMarkerColor(ROOT.kRed - 7)
-            zxPlot.SetMarkerSize(0.9)
-            zxPlot.GetXaxis().SetRange(1, zxPlot.GetNbinsX())
-            zxPlot.GetXaxis().SetLabelFont(42)
-            zxPlot.GetXaxis().SetLabelSize(0.05)
-            zxPlot.GetXaxis().SetTitleSize(0.06)
-            zxPlot.GetXaxis().SetTitleOffset(0.9)
-            zxPlot.GetXaxis().SetTitleFont(42)
-            _style_m4l_axis(zxPlot, m4l_cfg)
-            zxPlot.GetYaxis().SetLabelFont(42)
-            zxPlot.GetYaxis().SetLabelSize(0.05)
-            zxPlot.GetYaxis().SetTitleSize(0.06)
-            zxPlot.GetYaxis().SetTitleOffset(1.25)
-            zxPlot.GetYaxis().SetTitleFont(42)
-            zxPlot.GetZaxis().SetLabelFont(42)
-            zxPlot.GetZaxis().SetLabelSize(0.035)
-            zxPlot.GetZaxis().SetTitleSize(0.035)
-            zxPlot.GetZaxis().SetTitleFont(42)
-            zxPlot.GetYaxis().SetRangeUser(0, 1.3 * max(zxPlot.GetMaximum(), 1.0))
-            zxPlot.Draw("e1 goff")
-
-            entry = leg.AddEntry(zxPlot, total_label, "lep")
-            entry.SetLineColor(ROOT.kRed - 7)
-            entry.SetLineStyle(1)
-            entry.SetLineWidth(2)
-            entry.SetMarkerColor(ROOT.kRed - 7)
-            entry.SetMarkerStyle(20)
-            entry.SetMarkerSize(1.2)
-            entry.SetTextFont(42)
-
-            leg.Draw("goff")
-
-            tex1 = ROOT.TLatex(0.95, 0.96, campaign.LUMI_LABEL)
-            tex1.SetNDC()
-            tex1.SetTextAlign(31)
-            tex1.SetTextFont(42)
-            tex1.SetTextSize(0.03)
-            tex1.SetLineWidth(2)
-            tex1.Draw("goff")
-            tex2 = ROOT.TLatex(0.15, 0.96, "CMS")
-            tex2.SetNDC()
-            tex2.SetTextFont(61)
-            tex2.SetTextSize(0.0375)
-            tex2.SetLineWidth(2)
-            tex2.Draw("goff")
-            tex3 = ROOT.TLatex(0.23, 0.96, "Preliminary")
-            tex3.SetNDC()
-            tex3.SetTextFont(52)
-            tex3.SetTextSize(0.0285)
-            tex3.SetLineWidth(2)
-            tex3.Draw("goff")
-
-            _draw_analysis_mode(c1, category)
+            c1 = _draw_sr_spectrum(prefix + out_label, category, fr_tag, sr_suffix, zxPlot)
             campaign.save_plot(c1, SR_PLOT_DIR + "/" + prefix + out_label + "_auto.pdf")
             campaign.save_plot(c1, SR_PLOT_DIR + "/m" + prefix + out_label + "_auto.C")
             campaign.save_plot(c1, SR_PLOT_DIR + "/" + prefix + out_label + "_auto.root")
