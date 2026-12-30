@@ -6,14 +6,14 @@ Fake-rate composition uncertainties.
   - composition-weighted average fake rates per EB/EE/MB/ME
 
 Inputs: Hist_ID_ptl3_{ZZ,WZ,TT,DY50}.root from stage 1 (NanoAOD analyzeZX).
-  Set VBS below to choose the input directory and output folder:
+  configure_campaigns.yaml selects the input directory and output folder.
     VBS=True  -> VBS Hist_ID (nominal, ge1j and ge2j)
     VBS=False -> H->ZZ Hist_ID on EOS (latest HtoZZ stage1)
   Both modes compare 2P2F, 3P1F and combined 2P2F+3P1F origin mixtures.
   Each has two variants: noprompt (HF+LF+conv) and leftover
   prompt (WZ dropped from Z+1L; leftover prompt kept in the mix).
   Transfer mixtures exclude ZZ from the 3P1F contribution, matching the
-  yield subtraction. This flag is independent of analyzeZX.VBS.
+  yield subtraction.
 
 Z+1L MC measures origin fake rates f_i (HF, LF, conversion, and prompt).
 noprompt uses HF/LF/conversion only. leftover keeps leftover prompt after
@@ -37,41 +37,19 @@ import os
 import sys
 
 import ROOT
-from ROOT import TColor
+from analyzeZX import clone_required as _clone_required
 from analyzeZX import stage1_fr_path
 
-# Analysis mode for this script only (independent of analyzeZX.VBS).
-# False = H->ZZ (inclusive CR, m4l from ~70 GeV); True = VBS-gated CR.
-# Production jobs keep analyzeZX.VBS / estimateZX.VBS as they are.
-VBS = True
+VBS = campaign.COMPOSITION_VBS
 
-HTOZZ_HIST_ID_DIR = os.path.join(campaign.HTOZZ_DIR, "stage1")
-HTOZZ_DATA_FR_FILE = campaign.year_path(
-    HTOZZ_HIST_ID_DIR, "Hist_Data_ptl3_Data.root"
-)
-HTOZZ_WZ_REMOVED_FR_FILE = campaign.year_path(
-    HTOZZ_HIST_ID_DIR, "Hist_Data_ptl3_WZremoved.root"
-)
-VBS_HIST_ID_DIR = os.path.join(campaign.VBS_DIR, "ROOT_FILES")
-HTOZZ_OUTPUT_DIR = os.path.join(
-    campaign.HTOZZ_DIR, "FR_uncertainty_plots"
-)
-VBS_OUTPUT_DIR = os.path.join(
-    campaign.VBS_DIR, "FR_uncertainty_plots"
-)
+ARCHIVE, INPUT_DIR, _ = campaign.stage_directories(VBS)
+BASE_OUT_DIR = os.path.join(ARCHIVE, "FR_uncertainty_plots")
+_, HTOZZ_HIST_ID_DIR, _ = campaign.stage_directories(False)
+HTOZZ_DATA_FR_FILE = stage1_fr_path(HTOZZ_HIST_ID_DIR, "Data", "ptl3", "Data")
+HTOZZ_WZ_REMOVED_FR_FILE = stage1_fr_path(HTOZZ_HIST_ID_DIR, "Data", "ptl3", "WZremoved")
 
 VAR_NAME = "ptl3"
 MC_SAMPLES = ("ZZ", "WZ", "TT", "DY50")
-
-
-def _resolve_input_dir():
-    if not VBS:
-        return HTOZZ_HIST_ID_DIR
-    return VBS_HIST_ID_DIR
-
-
-INPUT_DIR = _resolve_input_dir()
-BASE_OUT_DIR = VBS_OUTPUT_DIR if VBS else HTOZZ_OUTPUT_DIR
 OUT_DIR = BASE_OUT_DIR
 FR_TAGS = (tuple(None if t == "nominal" else t for t in campaign.VBS_FR_TAGS)
            if VBS else (None, "ge1j", "ge2j"))
@@ -244,15 +222,6 @@ def _open_required_file(path):
     if not tfile or tfile.IsZombie():
         raise RuntimeError("Cannot open ROOT file: %s" % path)
     return tfile
-
-
-def _clone_required(tfile, name, out_name):
-    hist = tfile.Get(name)
-    if not hist:
-        raise RuntimeError("Missing %s in %s" % (name, tfile.GetName()))
-    clone = hist.Clone(out_name)
-    clone.SetDirectory(0)
-    return clone
 
 
 def _add_histograms(histograms, out_name):

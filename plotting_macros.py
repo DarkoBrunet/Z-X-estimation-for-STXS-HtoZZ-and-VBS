@@ -5,35 +5,20 @@ if __name__ == "__main__":
 import argparse
 from contextlib import ExitStack
 import ROOT
-import math
 import os
 from ROOT import TColor
 from estimateZX import build_sr_histograms
 from analyzeZX import divide_fake_rate
-from analyzeZX import stage1_fr_path, setCavasAndStyles, m4l_plot_config, VBS, MZ1_JET_CATEGORIES, PTL3_JET_CATEGORIES
-HTOZZ_EOS_DIR = campaign.HTOZZ_DIR
-VBS_EOS_DIR = campaign.VBS_DIR
-ANALYSIS_EOS_DIR = VBS_EOS_DIR if VBS else HTOZZ_EOS_DIR
-if VBS:
-    # Existing VBS archive: hists + estimates in ROOT_FILES/, plots at top level.
-    STAGE1_DIR = os.path.join(ANALYSIS_EOS_DIR, "ROOT_FILES")
-    STAGE2_DIR = STAGE1_DIR
-    CR_PLOT_DIR = os.path.join(ANALYSIS_EOS_DIR, "CR_plots")
-    SR_PLOT_DIR = os.path.join(ANALYSIS_EOS_DIR, "SR_plots")
-    Z1L_PLOT_DIR = os.path.join(ANALYSIS_EOS_DIR, "Z1L_plots")
-    MET_PLOT_DIR = os.path.join(ANALYSIS_EOS_DIR, "mEt_plots")
-    FR_PTL3_PLOT_DIR = os.path.join(ANALYSIS_EOS_DIR, "FR_plots")
-    FR_MZ1_PLOT_DIR = os.path.join(ANALYSIS_EOS_DIR, "FR_plots")
-else:
-    STAGE1_DIR = os.path.join(ANALYSIS_EOS_DIR, "stage1")
-    STAGE2_DIR = os.path.join(ANALYSIS_EOS_DIR, "stage2")
-    PLOT_BASE_DIR = os.path.join(ANALYSIS_EOS_DIR, "plots")
-    CR_PLOT_DIR = os.path.join(PLOT_BASE_DIR, "CR_plots")
-    SR_PLOT_DIR = os.path.join(PLOT_BASE_DIR, "SR_plots")
-    Z1L_PLOT_DIR = os.path.join(PLOT_BASE_DIR, "Z1L_plots")
-    MET_PLOT_DIR = os.path.join(PLOT_BASE_DIR, "mEt_plots")
-    FR_PTL3_PLOT_DIR = os.path.join(PLOT_BASE_DIR, "FR_ptl3_plots")
-    FR_MZ1_PLOT_DIR = os.path.join(PLOT_BASE_DIR, "FR_mZ1_plots")
+from analyzeZX import stage1_fr_path, m4l_plot_config, VBS, MZ1_JET_CATEGORIES, PTL3_JET_CATEGORIES
+
+ANALYSIS_EOS_DIR, STAGE1_DIR, STAGE2_DIR = campaign.stage_directories(VBS)
+PLOT_BASE_DIR = ANALYSIS_EOS_DIR if VBS else os.path.join(ANALYSIS_EOS_DIR, "plots")
+CR_PLOT_DIR = os.path.join(PLOT_BASE_DIR, "CR_plots")
+SR_PLOT_DIR = os.path.join(PLOT_BASE_DIR, "SR_plots")
+Z1L_PLOT_DIR = os.path.join(PLOT_BASE_DIR, "Z1L_plots")
+MET_PLOT_DIR = os.path.join(PLOT_BASE_DIR, "mEt_plots")
+FR_PTL3_PLOT_DIR = os.path.join(PLOT_BASE_DIR, "FR_plots" if VBS else "FR_ptl3_plots")
+FR_MZ1_PLOT_DIR = os.path.join(PLOT_BASE_DIR, "FR_plots" if VBS else "FR_mZ1_plots")
 
 
 VBS_SELECTION_LABELS = {
@@ -312,7 +297,7 @@ def CRPlot(category=None):
         A.Draw("hist same")
         dataPlot.Draw("same e1 goff")
         if ( p>4 ):
-            _file2p2f = ROOT.TFile(_resolve_estimate_file(CR_DATA_ESTIMATE), "READ")
+            _file2p2f = ROOT.TFile(campaign.resolve_estimate_file(STAGE2_DIR, CR_DATA_ESTIMATE), "READ")
             histPlot2p2f = _file2p2f.Get(prefix + "h1D_m4l_Add_"+histName[p-5])
             
             print("2P2F contr:= " + str(histPlot2p2f.Integral()))
@@ -511,7 +496,7 @@ def CRMatchPlot(sample=None, category=None):
         dataPlot.Draw("same e1 goff")
         if (p > 4):
         
-            _fileD = ROOT.TFile(_resolve_estimate_file(CR_DATA_ESTIMATE), "READ")
+            _fileD = ROOT.TFile(campaign.resolve_estimate_file(STAGE2_DIR, CR_DATA_ESTIMATE), "READ")
             histPlot1 = _fileD.Get(prefix + "h1D_m4l_Add_"+dataName[p-5]).Clone("h1D_m4l_Add_"+dataName[p-5]+"_match")
             histPlot1.SetDirectory(0)
             for process in ("ZZ", "WZ"):
@@ -692,13 +677,6 @@ def SRMatchPlot():
     _fileDY.Close()
 
 
-def _resolve_estimate_file(basename):
-    basename = campaign.year_path(basename)
-    for filename in (basename, basename + ".root"):
-        path = os.path.join(STAGE2_DIR, filename)
-        if os.path.isfile(path):
-            return path
-    raise RuntimeError("Missing estimate file: %s" % basename)
 
 
 # Fake-rate variants for SR Z+X estimate plots (stage-2 output tags).
@@ -745,8 +723,8 @@ def _fr_sr_estimate_available(fr_tag, var_name="ptl3"):
 
 
 def _read_sr_histograms(estimate_basename, zz_basename, category):
-    data = ROOT.TFile.Open(_resolve_estimate_file(estimate_basename), "READ")
-    zz = ROOT.TFile.Open(_resolve_estimate_file(zz_basename), "READ")
+    data = ROOT.TFile.Open(campaign.resolve_estimate_file(STAGE2_DIR, estimate_basename), "READ")
+    zz = ROOT.TFile.Open(campaign.resolve_estimate_file(STAGE2_DIR, zz_basename), "READ")
     try:
         return build_sr_histograms(data, zz, category)
     finally:
@@ -1882,8 +1860,7 @@ def PlotFRRegionComparison(mode=None):
     mode = mode or ("VBS" if VBS else "HtoZZ")
     if mode not in ("VBS", "HtoZZ"):
         raise ValueError("Unknown analysis mode: " + str(mode))
-    archive = VBS_EOS_DIR if mode == "VBS" else HTOZZ_EOS_DIR
-    input_dir = os.path.join(archive, "ROOT_FILES" if mode == "VBS" else "stage1")
+    archive, input_dir, _ = campaign.stage_directories(mode == "VBS")
     out_dir = os.path.join(archive, "FR_jet_comparison")
     os.makedirs(out_dir, exist_ok=True)
     tags = ((None, "Inclusive"), ("eq0j", "Exactly 0 jets"),
@@ -2275,7 +2252,7 @@ def plot_vbs_observables(observables, categories, channels, tags):
         mc = {sample: read_file(campaign.year_path(STAGE1_DIR, f"Hist_MC_ptl3_{sample}.root"))
               for sample, _, _ in processes}
         final = read_file(campaign.year_path(STAGE2_DIR, "final_numbers", "estimate_final_numbers.root"))
-        overlay = read_file(_resolve_estimate_file(_fr_sr_estimate_basenames(campaign.VBS_DEFAULT_FR)[0]))
+        overlay = read_file(campaign.resolve_estimate_file(STAGE2_DIR, _fr_sr_estimate_basenames(campaign.VBS_DEFAULT_FR)[0]))
 
         def get(source, key):
             obj = source.Get(key)
@@ -2324,8 +2301,8 @@ def plot_vbs_observables(observables, categories, channels, tags):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Draw Z+X analysis plots")
     parser.add_argument(
-        "--var", choices=("all", "ptl3", "mZ1", "mEt", "mEtZWindow", "ptl3wide"), default="all",
-        help="Draw only this variable; mZ1/mEt do not read stage-2 outputs",
+        "--var", choices=("all", *campaign.STAGE1_VARIABLES), default="all",
+        help="Draw the configured Stage 1 list (all) or one explicit variable",
     )
     if VBS:
         parser.add_argument("--observables", nargs="+", choices=tuple(campaign.VBS_OBSERVABLES),
@@ -2337,7 +2314,8 @@ if __name__ == "__main__":
         parser.add_argument("--fr-tags", nargs="+", choices=campaign.VBS_FR_TAGS,
                             default=[campaign.VBS_DEFAULT_FR], help="FRs for the new SR plots")
     args = parser.parse_args()
-    if VBS and args.observables and args.var not in ("all", "ptl3"):
+    variables = campaign.CONFIGURED_STAGE1 if args.var == "all" else (args.var,)
+    if VBS and args.observables and "ptl3" not in variables:
         parser.error("Four-lepton observables use --var ptl3")
 
     for output_dir in (
@@ -2353,13 +2331,13 @@ if __name__ == "__main__":
 
     os.chdir(STAGE1_DIR)
 
-    if VBS and args.var in ("all", "ptl3"):
+    if VBS and "ptl3" in variables and campaign.VBS_OBSERVABLES:
         plot_vbs_observables(args.observables or campaign.VBS_OBSERVABLES,
                              args.categories, args.channels, args.fr_tags)
         if args.observables:
             raise SystemExit(0)
 
-    if args.var in ("all", "ptl3"):
+    if "ptl3" in variables:
         for category in campaign.VBS_CATEGORIES if VBS else (None,):
             CRPlot(category)
             CRMatchPlot(category=category)
@@ -2373,10 +2351,9 @@ if __name__ == "__main__":
         PlotFRvsPtl3()
         PlotFRJetComparison()
         PlotFRRegionComparison()
-    if args.var in ("all", "mZ1"):
+    if "mZ1" in variables:
         PlotFRvsMZ1()
 
-    variables = ("ptl3", "mZ1", "mEt", "mEtZWindow") if args.var == "all" else (args.var,)
     for var in variables:
         PlotNDProcess("n", var)
         PlotNDProcess("d", var)

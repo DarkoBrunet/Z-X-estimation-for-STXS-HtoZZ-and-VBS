@@ -1,0 +1,27 @@
+# Stage 1 for HtoZZ and VBS. Each variable has its own Condor submission.
+# Use all to include mEtZWindow and ptl3wide.
+# A specific --var overrides this list for a single run or plot.
+# Keep ptl3 for a fresh Z+X estimate. It produces the fake rates and CR inputs.
+stage1: [ptl3, mZ1, mEt]
+
+# VBS four-lepton distributions produced together in the ptl3 pass.
+# Keep this setting fixed through submission,
+# merging and export. A subset run writes to the same paths as a full run.
+# m4l is always retained for the reference yield and composition calculation.
+# Choose all, or replace all with a list, for example
+# vbs_four_lepton: [ZZ_mass, ZZ_KD, mj1j2, absdetajj]
+# vbs_four_lepton: [m4l]  # reference only, no additional VBS templates
+vbs_four_lepton: [m4l]
+
+# Available additional distributions (case sensitive)
+# ZZ_mass, ZZ_KD, Z1_mass, Z2_mass, FSLFO, nLeptons, Lepton_pt, Lepton_eta
+# nJets, nJetGood, mj1j2, absdetajj, j1j2eta_product, ZZ_Muon_minmvaLowPt
+# ZZ_leadingLepton_pt, ZZ_subleadLepton_pt, ZZ_thirdLepton_pt, ZZ_forthLepton_pt
+# absZZ_Lepton0_eta, absZZ_Lepton1_eta, absZZ_Lepton2_eta, absZZ_Lepton3_eta
+# Z1l1_pt, Z1l2_pt, Z2l1_pt, Z2l2_pt
+# Z1l1_eta, Z1l2_eta, Z2l1_eta, Z2l2_eta
+# Z1l1_phinorm, Z1l2_phinorm, Z2l1_phinorm, Z2l2_phinorm
+# ZZ_leadingMu_pt, ZZ_subleadMu_pt, ZZ_leadingMu_eta, ZZ_subleadMu_eta
+# j1_pt, j2_pt, j1_eta, j2_eta, absetaj1, absetaj2
+# dR_lep1_Jet1, dR_lep1_Jet2, dR_lep2_Jet1, dR_lep2_Jet2
+# dR_lep3_Jet1, dR_lep3_Jet2, dR_lep4_Jet1, dR_lep4_Jet2

@@ -9,15 +9,7 @@ import sys
 from analyzeZX import VBS
 from estimateZX import build_sr_histograms
 
-HTOZZ_EOS_DIR = campaign.HTOZZ_DIR
-VBS_EOS_DIR = campaign.VBS_DIR
-ANALYSIS_EOS_DIR = VBS_EOS_DIR if VBS else HTOZZ_EOS_DIR
-# VBS estimates sit in ROOT_FILES/; H->ZZ uses stage2/.
-STAGE2_DIR = (
-    os.path.join(ANALYSIS_EOS_DIR, "ROOT_FILES")
-    if VBS
-    else os.path.join(ANALYSIS_EOS_DIR, "stage2")
-)
+_, _, STAGE2_DIR = campaign.stage_directories(VBS)
 # Final Z+X bin-by-bin combination (SR_tot = SR_3P1F - SR_2P2F). Not a
 # separate numbered stage; its inputs/outputs live under stage 2.
 FINAL_NUMBERS_DIR = os.path.join(STAGE2_DIR, "final_numbers")
@@ -44,21 +36,14 @@ _output_txt_path = campaign.year_path(FINAL_NUMBERS_DIR, "estimate_final_numbers
 _output_txt = open(_output_txt_path, "w")
 sys.stdout = _Tee(_original_stdout, _output_txt)
 
-def _resolve_estimate_file(basename):
-    basename = campaign.year_path(basename)
-    for filename in (basename, basename + ".root"):
-        path = os.path.join(STAGE2_DIR, filename)
-        if os.path.isfile(path):
-            return path
-    raise RuntimeError("Missing estimate file: %s" % basename)
 
 
 _output_root_path = campaign.year_path(FINAL_NUMBERS_DIR, "estimate_final_numbers.root")
 _output_root = campaign.create_root(_output_root_path)
 for tag in campaign.VBS_FR_TAGS if VBS else ("nominal",):
     tag_suffix = "" if tag == "nominal" else "_" + tag
-    _estimate_path = _resolve_estimate_file("estimateZXData" + tag_suffix)
-    _zz_path = _resolve_estimate_file("estimateZXZZ" + tag_suffix)
+    _estimate_path = campaign.resolve_estimate_file(STAGE2_DIR, "estimateZXData" + tag_suffix)
+    _zz_path = campaign.resolve_estimate_file(STAGE2_DIR, "estimateZXZZ" + tag_suffix)
 
     _fileData = ROOT.TFile(_estimate_path, "READ")
     _fileZZ = ROOT.TFile(_zz_path, "READ")

@@ -1,0 +1,32 @@
+# Run each selected year separately, e.g. years: [2022, 2023, 2024]
+years: [2022]
+mode: HtoZZ  # HtoZZ or VBS
+# Optional independent mode for the three composition scripts only.
+# composition_mode: VBS
+entries_per_job: 100000
+
+# Luminosities in pb^-1. Quote numeric era directory names.
+# merged: <input>/<era>/<sample>/ZZ4lAnalysis.root
+# chunks: <input>/<era>/<sample>_Chunk<number>/ZZ4lAnalysis.root
+# Data use Data<year> in place of <era>. Each MC sample has its own
+# generator-weight sum per era, shared by all its chunks and entry ranges.
+# overallEventWeight already includes the sample cross section.
+campaigns:
+  2022:
+    input: /eos/cms/store/group/phys_higgs/cmshzz4l/cjlst/HIG-26-STXS/261219_MuMVA
+    layout: merged
+    # CJLST 5171bc40, samplesNano_2022_Data.csv, C+D and E+F+G
+    lumi_pb: {"2022": 7980.4, "2022EE": 26672.8}
+    dy: [DYJetsToLL]
+  2023:
+    input: /eos/cms/store/group/phys_higgs/cmshzz4l/cjlst/HIG-26-STXS/261219_MuMVA
+    layout: merged
+    # CJLST 5171bc40, samplesNano_2023_Data.csv, C and D
+    lumi_pb: {2023preBPix: 17794, 2023postBPix: 9451}
+    dy: [DYJetsToLL]
+  2024:
+    input: /eos/cms/store/group/phys_higgs/cmshzz4l/cjlst/HIG-26-STXS/261127_MuMVA
+    layout: merged
+    lumi_pb: {"2024": 109820}
+    # Add DYJetsTo2Tau only when available.
+    dy: [DYJetsTo2E, DYJetsTo2Mu]

@@ -25,9 +25,7 @@ The per-pT calculation applies the weights to individual failing leptons.
 Relative MC variations are transferred bin by bin to uncertainty bands
 around the unchanged data-driven Z+X prediction.
 
-Set VBS below independently of analyzeZX.VBS:
-  True  -> ZpXVBS2024_results (nominal, ge1j, ge2j)
-  False -> ZplusXpython_HtoZZ2024 (nominal only)
+Select the year and analysis mode in configure_campaigns.yaml.
 """
 
 from __future__ import print_function
@@ -43,30 +41,17 @@ import os
 import sys
 
 import ROOT
-from analyzeZX import stage1_fr_path
+from analyzeZX import stage1_fr_path, clone_required as _clone
 from estimateZX import build_sr_histograms
 
 
-# Independent of analyzeZX.VBS / estimateZX.VBS so Condor production can stay
-# on VBS while this script is run on the H->ZZ archive.
-VBS = True
-VBS_DIR = campaign.VBS_DIR
-HTOZZ_DIR = campaign.HTOZZ_DIR
+VBS = campaign.COMPOSITION_VBS
 ANALYSIS_LABEL = "VBS" if VBS else "HtoZZ"
-if VBS:
-    STAGE1_DIR = os.path.join(VBS_DIR, "ROOT_FILES")
-    STAGE2_DIR = STAGE1_DIR
-    TRANSFER_BASE = os.path.join(VBS_DIR, "FR_uncertainty_plots")
-    FINAL_DIR = os.path.join(STAGE2_DIR, "final_numbers")
-    PUBLIC_PLOT_DIR = os.path.join(VBS_DIR, "ZX_composition")
-    PERPT_MC_FILE = campaign.year_path(FINAL_DIR, "composition_perpt_mc.root")
-else:
-    STAGE1_DIR = os.path.join(HTOZZ_DIR, "stage1")
-    STAGE2_DIR = os.path.join(HTOZZ_DIR, "stage2")
-    TRANSFER_BASE = os.path.join(HTOZZ_DIR, "FR_uncertainty_plots")
-    FINAL_DIR = os.path.join(STAGE2_DIR, "final_numbers")
-    PUBLIC_PLOT_DIR = os.path.join(HTOZZ_DIR, "ZX_composition")
-    PERPT_MC_FILE = campaign.year_path(FINAL_DIR, "composition_perpt_mc.root")
+ARCHIVE, STAGE1_DIR, STAGE2_DIR = campaign.stage_directories(VBS)
+TRANSFER_BASE = os.path.join(ARCHIVE, "FR_uncertainty_plots")
+FINAL_DIR = os.path.join(STAGE2_DIR, "final_numbers")
+PUBLIC_PLOT_DIR = os.path.join(ARCHIVE, "ZX_composition")
+PERPT_MC_FILE = campaign.year_path(FINAL_DIR, "composition_perpt_mc.root")
 DEFAULT_TAGS = campaign.VBS_FR_TAGS if VBS else ("nominal", "ge1j", "ge2j")
 DATA_FR_FILES = {tag: stage1_fr_path(STAGE1_DIR, "Data", "ptl3", "Data", tag) for tag in DEFAULT_TAGS}
 WZ_FR_FILES = {tag: stage1_fr_path(STAGE1_DIR, "MC", "ptl3", "WZ", tag) for tag in DEFAULT_TAGS}
@@ -96,22 +81,6 @@ DENOM_NAMES = {
 LUMI_LABEL = campaign.LUMI_LABEL
 
 
-def _resolve(basename):
-    basename = campaign.year_path(basename)
-    for name in (basename, basename + ".root"):
-        path = os.path.join(STAGE2_DIR, name)
-        if os.path.isfile(path):
-            return path
-    raise RuntimeError("Missing estimate file: %s" % basename)
-
-
-def _clone(tfile, name, out_name):
-    hist = tfile.Get(name)
-    if not hist:
-        raise RuntimeError("Missing %s in %s" % (name, tfile.GetName()))
-    clone = hist.Clone(out_name)
-    clone.SetDirectory(0)
-    return clone
 
 
 def _integral(hist):
@@ -774,8 +743,8 @@ def run_tag(fr_tag):
     transfer = _load_inclusive_transfer(fr_tag)
     weights = _denominator_weights(fr_tag)
     data_name, zz_name = ESTIMATE_FILES[fr_tag]
-    data_file = ROOT.TFile.Open(_resolve(data_name), "READ")
-    zz_file = ROOT.TFile.Open(_resolve(zz_name), "READ")
+    data_file = ROOT.TFile.Open(campaign.resolve_estimate_file(STAGE2_DIR, data_name), "READ")
+    zz_file = ROOT.TFile.Open(campaign.resolve_estimate_file(STAGE2_DIR, zz_name), "READ")
     if not data_file or data_file.IsZombie():
         raise RuntimeError("Cannot open data estimate for %s" % fr_tag)
     if not zz_file or zz_file.IsZombie():
@@ -1160,6 +1129,9 @@ def _vbs_templates(tag, plot_channels, draw):
 
 def _export_vbs(tag, directory):
     """Export nominal shapes and one per-pT composition envelope from the same run."""
+    if not campaign.VBS_OBSERVABLES:
+        print("m4l only: skipping external VBS export. Existing exports are unchanged.")
+        return
     # Combined 2P2F + 3P1F mix, WZ removed, residual prompt retained.
     # Match write_resultmap's <observable>_<hyphenated nuisance>_<Up/Dn> keys.
     mix = "combined_leftover"

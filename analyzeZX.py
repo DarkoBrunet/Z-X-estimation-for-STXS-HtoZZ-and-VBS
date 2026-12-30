@@ -1,35 +1,52 @@
 import ROOT
-from ROOT import TLorentzVector
 import glob
 import math
 import os
 import re
 import numpy as np
-from MC_composition import PartOrigin, PartOriginFromFlav
+import yaml
+from MC_composition import PartOriginFromFlav
 
 
-# Select one or both years. Each enabled year gets its own EOS archive,
-# FR measurement, Condor submission and plots. Add 2022 only once validated.
-RUN_2023 = False
-RUN_2024 = True
+def _load_campaigns():
+    path = os.path.join(os.path.dirname(__file__), "configure_campaigns.yaml")
+    with open(path) as handle:
+        config = yaml.safe_load(handle)
+    years = config["years"]
+    if (not isinstance(years, list) or not years or len(set(years)) != len(years)
+            or any(type(year) is not int or year not in config["campaigns"] for year in years)):
+        raise ValueError("Select distinct years from 2022, 2023 and 2024")
+    if any(config[key] not in ("HtoZZ", "VBS") for key in ("mode", "composition_mode") if key in config):
+        raise ValueError("mode must be HtoZZ or VBS")
+    if type(config["entries_per_job"]) is not int or config["entries_per_job"] < 1:
+        raise ValueError("entries_per_job must be a positive integer")
+    for year in years:
+        settings = config["campaigns"][year]
+        lumi = settings["lumi_pb"]
+        # All data periods are read together, so omitting an MC era would bias normalization.
+        expected = {2022: {"2022", "2022EE"}, 2023: {"2023preBPix", "2023postBPix"},
+                    2024: {"2024"}}
+        if set(lumi) != expected[year] or any(
+                type(pb) not in (int, float) or not math.isfinite(pb) or pb <= 0
+                for pb in lumi.values()):
+            raise ValueError(f"Invalid era or luminosity for {year}")
+        if settings["layout"] not in ("merged", "chunks") or not os.path.isabs(settings["input"]):
+            raise ValueError(f"Invalid layout or input path for {year}")
+        dy = settings["dy"]
+        if (not isinstance(dy, list) or not dy or len(set(dy)) != len(dy)
+                or (dy != ["DYJetsToLL"] and not set(dy) <= {"DYJetsTo2E", "DYJetsTo2Mu", "DYJetsTo2Tau"})):
+            raise ValueError(f"Choose inclusive DY or distinct split DY samples for {year}")
+    return config
 
-INPUT_2023 = "/eos/cms/store/group/phys_higgs/cmshzz4l/cjlst/HIG-26-STXS/261219_MuMVA"
-INPUT_2024 = "/eos/cms/store/group/phys_higgs/cmshzz4l/cjlst/HIG-26-STXS/261127_MuMVA"
 
-# Integrated luminosity in pb^-1. CJLST 5171bc40, samplesNano_2023_Data.csv,
-# line 2: Run C = 17.794/fb and Run D = 9.451/fb. Total for 2023 = 27.245 fb^-1.
-LUMI_2023 = {"2023preBPix": 17794, "2023postBPix": 9451}
-LUMI_2024 = {"2024": 109820}
-
-YEARS = [year for year, enabled in ((2023, RUN_2023), (2024, RUN_2024)) if enabled]
-if not YEARS:
-    raise RuntimeError("Enable at least one year in analyzeZX.py")
-# Condor pins each job to its own year, including when both flags are on.
+CONFIG = _load_campaigns()
+YEARS = CONFIG["years"]
 YEAR = int(os.environ.get("ZX_JOB_YEAR", YEARS[0]))
 if YEAR not in YEARS:
-    raise RuntimeError("Requested year is disabled in analyzeZX.py")
-INPUT_DIR = {2023: INPUT_2023, 2024: INPUT_2024}[YEAR]
-LUMI_PB = {2023: LUMI_2023, 2024: LUMI_2024}[YEAR]
+    raise RuntimeError("Requested year is disabled in configure_campaigns.yaml")
+CAMPAIGN = CONFIG["campaigns"][YEAR]
+INPUT_DIR = CAMPAIGN["input"].rstrip("/")
+LUMI_PB = CAMPAIGN["lumi_pb"]
 PRODUCTION = os.path.basename(INPUT_DIR)
 LUMI_LABEL = f"{YEAR}, {sum(LUMI_PB.values()) / 1000.0:g} fb^{{-1}} (13.6 TeV)"
 EOS = "/eos/user/b/brunetd"
@@ -37,10 +54,27 @@ VBS_DIR = os.path.join(EOS, "ZpXVBS%d_results" % YEAR)
 HTOZZ_DIR = os.path.join(EOS, "ZplusXpython_HtoZZ%d" % YEAR)
 
 
+def stage_directories(vbs):
+    """Return the archive and both stage directories for the requested mode."""
+    if vbs:
+        root_files = os.path.join(VBS_DIR, "ROOT_FILES")
+        return VBS_DIR, root_files, root_files
+    return HTOZZ_DIR, os.path.join(HTOZZ_DIR, "stage1"), os.path.join(HTOZZ_DIR, "stage2")
+
+
 def year_path(*parts):
     """Prefix the basename only, leaving EOS directories and ROOT keys unchanged."""
     directory, name = os.path.split(os.path.join(*parts))
     return os.path.join(directory, f"{YEAR}_{name}")
+
+
+def resolve_estimate_file(directory, basename):
+    basename = year_path(basename)
+    for filename in (basename, basename + ".root"):
+        path = os.path.join(directory, filename)
+        if os.path.isfile(path):
+            return path
+    raise RuntimeError("Missing estimate file: %s" % basename)
 
 
 def create_root(path):
@@ -73,41 +107,43 @@ def condor_dir(vbs):
     mode = "VBS" if vbs else "HtoZZ"
     if os.environ.get("ZX_JOB_MODE", mode) != mode:
         raise RuntimeError("Analysis mode changed since Condor submission")
-    return "condor_htozz" if YEAR == 2024 else "condor_2023_" + mode
+    return "condor_htozz" if YEAR == 2024 else f"condor_{YEAR}_{mode}"
 
 
 def check_manifest(manifest, vbs):
     if (manifest.get("year") != YEAR or manifest.get("vbs") != vbs
             or manifest.get("production") != PRODUCTION or manifest.get("lumi_pb") != LUMI_PB):
         raise RuntimeError("Wrong year, production, mode or luminosity in batch manifest")
+    if "campaign" in manifest and manifest["campaign"] != CAMPAIGN:
+        raise RuntimeError("Input configuration changed since submission")
+    if vbs and manifest.get("varName") == "ptl3":
+        # Older manifests always booked the full set.
+        if manifest.get("observables", list(_ALL_VBS_OBSERVABLES)) != list(VBS_OBSERVABLES):
+            raise RuntimeError("VBS observables differ from the submitted batch manifest")
     return manifest
 
 
 def mc_lumi(path):
-    # CJLST overallEventWeight already includes the cross section. Multiply
-    # by this era's luminosity and divide by this file's full Runs sum.
-    # 2024: a single luminosity for all files, including each DY flavour.
-    if YEAR == 2024:
-        return LUMI_PB["2024"]
-    # 2023: inclusive DY and all other MC are independent in C and D.
+    # overallEventWeight includes the cross section. All ranges and chunks of
+    # a physical MC sample share its generator-weight sum within one era.
+    if len(LUMI_PB) == 1:
+        return next(iter(LUMI_PB.values()))
     for era, lumi in LUMI_PB.items():
         if "/" + era + "/" in path:
             return lumi
-    raise ValueError("Unknown 2023 MC era in " + path)
+    raise ValueError(f"Unknown {YEAR} MC era in " + path)
 
 
 def merged_patterns():
-    # 2023 uses one inclusive DY file per era. Restore the missing 2024
-    # DY -> tau tau sample when available. Each file has its own Runs sum.
     samples = {
-        "DY50": ["DYJetsToLL"] if YEAR == 2023 else ["DYJetsTo2E", "DYJetsTo2Mu"],
+        "DY50": CAMPAIGN["dy"],
         "TT": ["TTto2L2Nu"], "WZ": ["WZto3LNu"], "ZZ": ["ZZTo4l"],
         "HZZ": ["*H125"], "ggZZ": ["ggTo*_Contin_MCFM701"],
     }
-    patterns = {key: [era + "/" + name + "/ZZ4lAnalysis.root"
-                      for era in LUMI_PB for name in names]
+    suffix = "_Chunk[0-9]*/ZZ4lAnalysis.root" if CAMPAIGN["layout"] == "chunks" else "/ZZ4lAnalysis.root"
+    patterns = {key: [era + "/" + name + suffix for era in LUMI_PB for name in names]
                 for key, names in samples.items()}
-    patterns["Data"] = ["Data%d/*/ZZ4lAnalysis.root" % YEAR]
+    patterns["Data"] = [f"Data{YEAR}/*" + suffix]
     return patterns
 
 
@@ -118,8 +154,8 @@ ELECTRON_ETA_BOUNDARY = 1.479
 # ----------------------------------------------------------------------------
 # Only the four-lepton CRs and SR use vbs_categories. Z+1L keeps its own jet cuts.
 # When VBS is True the m4l histograms are also re-booked to the VBS range.
-# Keep this flag in sync with the VBS flag in estimateZX.py.
-VBS = True
+VBS = CONFIG["mode"] == "VBS"
+COMPOSITION_VBS = CONFIG.get("composition_mode", CONFIG["mode"]) == "VBS"
 
 # VBS selection cut values (ZZjj inclusive, following the VBS analysis note).
 VBS_MZ_LOW = 60.0
@@ -176,16 +212,13 @@ def _fr_jet_categories(varName):
         return PTL3_JET_CATEGORIES
     return [(tag, min_jets, None) for tag, min_jets in VBS_FR_JET_THRESHOLDS]
 
-_FR_RAW_KEYS = [
-    "h1D_FRel_EB",
-    "h1D_FRel_EE",
-    "h1D_FRmu_EB",
-    "h1D_FRmu_EE",
-    "h1D_FRel_EB_d",
-    "h1D_FRel_EE_d",
-    "h1D_FRmu_EB_d",
-    "h1D_FRmu_EE_d",
-]
+FR_HIST_NAMES = {
+    "h1D_FRel_EB": "Data_FRel_EB",
+    "h1D_FRel_EE": "Data_FRel_EE",
+    "h1D_FRmu_EB": "Data_FRmu_EB",
+    "h1D_FRmu_EE": "Data_FRmu_EE",
+}
+_FR_RAW_KEYS = list(FR_HIST_NAMES) + [key + "_d" for key in FR_HIST_NAMES]
 
 
 def _delta_r(eta1, phi1, eta2, phi2):
@@ -260,7 +293,7 @@ def zx_key(category, observable, component, channel, tag):
 # equivalent) and dR_lep5_Jet{1,2} (the candidate has only four leptons).
 VBS_LEPTON_ROLES = ("Z1l1", "Z1l2", "Z2l1", "Z2l2")
 _VBS_RANKS = ("leading", "sublead", "third", "forth")
-VBS_OBSERVABLES = {
+_ALL_VBS_OBSERVABLES = {
     "ZZ_mass": (60, 0, 600), "ZZ_KD": (50, 0, 1),
     "Z1_mass": (60, 60, 120), "Z2_mass": (60, 60, 120),
     "FSLFO": (4, 0, 4), "nLeptons": (10, -1, 9),
@@ -281,6 +314,40 @@ VBS_OBSERVABLES = {
     **{"absetaj%d" % j: (60, 0, 6) for j in (1, 2)},
     **{"dR_lep%d_Jet%d" % (i, j): (50, 0, 5) for i in range(1, 5) for j in (1, 2)},
 }
+
+
+STAGE1_VARIABLES = ("ptl3", "mZ1", "mEt", "mEtZWindow", "ptl3wide")
+
+
+def _configured_observables():
+
+    path = os.path.join(os.path.dirname(__file__), "configure_observables.yaml")
+    with open(path) as handle:
+        config = yaml.safe_load(handle)
+    if not isinstance(config, dict) or set(config) != {"stage1", "vbs_four_lepton"}:
+        raise ValueError(f"{path}: expected stage1 and vbs_four_lepton")
+    stage1 = _select_names(config["stage1"], STAGE1_VARIABLES, "stage1")
+    names = _select_names(config["vbs_four_lepton"], ("m4l", *_ALL_VBS_OBSERVABLES),
+                          "vbs_four_lepton")
+    return stage1, {name: bins for name, bins in _ALL_VBS_OBSERVABLES.items() if name in names}
+
+
+def _select_names(names, available, section):
+    path = "configure_observables.yaml " + section
+    if names == "all":
+        return available
+    if not isinstance(names, list) or not names or not all(isinstance(n, str) for n in names):
+        raise ValueError(f"{path}: use all or a nonempty list of observable names")
+    unknown = set(names) - set(available)
+    if unknown:
+        raise ValueError(f"{path}: unknown observables {sorted(unknown)}")
+    if len(names) != len(set(names)):
+        raise ValueError(f"{path}: duplicate observable names")
+    return tuple(names)
+
+
+CONFIGURED_STAGE1, VBS_OBSERVABLES = _configured_observables()
+_NEED_JET_DR = any(name.startswith("dR_lep") for name in VBS_OBSERVABLES)
 
 
 def same_axis(first, second):
@@ -359,6 +426,8 @@ def _vbs_jet_categories(event, values=None, leptons=()):
             values["j%d_pt" % j] = jet.Pt()
             values["j%d_eta" % j] = jet.Eta()
             values["absetaj%d" % j] = abs(jet.Eta())
+            if not _NEED_JET_DR:
+                continue
             for i, (_, eta, phi) in enumerate(leptons, 1):
                 # Match nano2hists' unwrapped phi subtraction for these plots only.
                 values["dR_lep%d_Jet%d" % (i, j)] = math.hypot(eta - jet.Eta(), phi - jet.Phi())
@@ -393,8 +462,8 @@ def vbs_categories(event, lep_indices, m4l, mz1, mz2, values=None):
     pts = sorted((lep[0] for lep in leptons), reverse=True)
     if not all(pt > cut for pt, cut in zip(pts, VBS_LEPTON_PT_MIN)):
         return ()
-    categories = _vbs_jet_categories(event, values, leptons)
-    if not categories or values is None:
+    categories = _vbs_jet_categories(event, values if VBS_OBSERVABLES else None, leptons)
+    if not categories or values is None or not VBS_OBSERVABLES:
         return categories
 
     values.update(ZZ_mass=m4l, Z1_mass=mz1, Z2_mass=mz2, nLeptons=event.nLepton)
@@ -414,8 +483,11 @@ def vbs_categories(event, lep_indices, m4l, mz1, mz2, values=None):
         pt, eta = leptons[muons[i]][:2] if i < len(muons) else (-1., -100.)
         values["ZZ_" + rank + "Mu_pt"] = pt
         values["ZZ_" + rank + "Mu_eta"] = eta
-    values["ZZ_Muon_minmvaLowPt"] = min(
-        (event.Muon_mvaLowPt[lep_indices[i] - event.nElectron] for i in muons), default=1.)
+    if "ZZ_Muon_minmvaLowPt" in VBS_OBSERVABLES:
+        values["ZZ_Muon_minmvaLowPt"] = min(
+            (event.Muon_mvaLowPt[lep_indices[i] - event.nElectron] for i in muons), default=1.)
+    if "Lepton_pt" not in VBS_OBSERVABLES and "Lepton_eta" not in VBS_OBSERVABLES:
+        return categories
     # These two distributions count all reconstructed leptons, including extras.
     all_leps = leptons + [_vbs_lepton(event, i) for i in range(event.nLepton) if i not in lep_indices]
     values["Lepton_pt"] = tuple(lep[0] for lep in all_leps)
@@ -474,15 +546,11 @@ def _fill_four_leptons(hists, categories, region, ids, is_data, event, indices, 
                                    origins[type_of_fake.BDfake][section], origins[type_of_fake.Conv][section], False)
 
 
-def m4l_plot_config():
-    """Binning/range for m4l plots; keep in sync with analyzeZX / estimateZX."""
-    if VBS:
+def m4l_plot_config(vbs=VBS):
+    """Common mass binning for control regions, estimates and composition."""
+    if vbs:
         return {"nbins": 51, "xmin": 180.0, "xmax": 1200.0, "bin_width": 20.0}
     return {"nbins": 40, "xmin": 70.0, "xmax": 870.0, "bin_width": 20.0}
-
-
-def _cr_plot_config(varName):
-    return m4l_plot_config()
 
 
 def _book_fr_histograms(tag, ptl_bins_el, ptl_bins_mu):
@@ -653,7 +721,7 @@ def _mass_prefixes(var_name):
 
 
 def _four_lepton_specs(var_name):
-    cfg = _cr_plot_config(var_name)
+    cfg = m4l_plot_config()
     axes = {"m4l": (cfg["nbins"], cfg["xmin"], cfg["xmax"])}
     if VBS and var_name == "ptl3":
         axes.update(VBS_OBSERVABLES)
@@ -832,6 +900,15 @@ def sum_genEventSumw_from_chunk_paths(chunk_paths):
                 % (i + 1, n_chunks, total)
             )
     return total
+
+
+def clone_required(tfile, name, out_name=None):
+    hist = tfile.Get(name)
+    if not hist:
+        raise RuntimeError("Missing %s in %s" % (name, tfile.GetName()))
+    clone = hist.Clone() if out_name is None else hist.Clone(out_name)
+    clone.SetDirectory(0)
+    return clone
 
 
 def _detach_histogram(hist):
@@ -1069,50 +1146,31 @@ def divide_fake_rate(tight, loose):
     tight.SetEntries(entries)
 
 
-def _write_fr_histograms_to_file(out_path, fr_hists):
-    out_file = create_root(out_path)
+def _write_fr_histograms(hists, *, tagged):
+    """Write raw counts before ratios, preserving the original ROOT key order."""
+    ratios = {}
+    for key, name in FR_HIST_NAMES.items():
+        ratio = hists[key].Clone()
+        divide_fake_rate(ratio, hists[key + "_d"])
+        if not tagged:
+            ratio.GetYaxis().SetRangeUser(0.01 if "FRel" in key else 0.04, 0.35)
+        ratios[name] = ratio
 
-    ratios = {
-        "Data_FRel_EB": fr_hists["h1D_FRel_EB"].Clone(),
-        "Data_FRel_EE": fr_hists["h1D_FRel_EE"].Clone(),
-        "Data_FRmu_EB": fr_hists["h1D_FRmu_EB"].Clone(),
-        "Data_FRmu_EE": fr_hists["h1D_FRmu_EE"].Clone(),
-    }
-    divide_fake_rate(ratios["Data_FRel_EB"], fr_hists["h1D_FRel_EB_d"])
-    divide_fake_rate(ratios["Data_FRel_EE"], fr_hists["h1D_FRel_EE_d"])
-    divide_fake_rate(ratios["Data_FRmu_EB"], fr_hists["h1D_FRmu_EB_d"])
-    divide_fake_rate(ratios["Data_FRmu_EE"], fr_hists["h1D_FRmu_EE_d"])
+    for suffix, output_suffix in (("", "_n"), ("_d", "_d")):
+        for key, name in FR_HIST_NAMES.items():
+            out_name = name + output_suffix
+            hist = hists[key + suffix]
+            if tagged:
+                hist = hist.Clone(out_name)
+            hist.SetName(out_name)
+            hist.Write()
 
-    for key, out_name in (
-        ("h1D_FRel_EB", "Data_FRel_EB_n"),
-        ("h1D_FRel_EE", "Data_FRel_EE_n"),
-        ("h1D_FRmu_EB", "Data_FRmu_EB_n"),
-        ("h1D_FRmu_EE", "Data_FRmu_EE_n"),
-        ("h1D_FRel_EB_d", "Data_FRel_EB_d"),
-        ("h1D_FRel_EE_d", "Data_FRel_EE_d"),
-        ("h1D_FRmu_EB_d", "Data_FRmu_EB_d"),
-        ("h1D_FRmu_EE_d", "Data_FRmu_EE_d"),
-    ):
-        hist = fr_hists[key].Clone(out_name)
-        hist.SetName(out_name)
+    for name, hist in ratios.items():
+        hist.SetName(name)
         hist.Write()
-
-    for out_name, hist in ratios.items():
-        hist.SetName(out_name)
-        hist.Write()
-
-    out_file.Close()
 
 
 def _write_analyzeZX_histograms(hists, Nickname, varName, isData, out_dir="."):
-    h1D_FRel_EB = hists["h1D_FRel_EB"]
-    h1D_FRel_EE = hists["h1D_FRel_EE"]
-    h1D_FRmu_EB = hists["h1D_FRmu_EB"]
-    h1D_FRmu_EE = hists["h1D_FRmu_EE"]
-    h1D_FRel_EB_d = hists["h1D_FRel_EB_d"]
-    h1D_FRel_EE_d = hists["h1D_FRel_EE_d"]
-    h1D_FRmu_EB_d = hists["h1D_FRmu_EB_d"]
-    h1D_FRmu_EE_d = hists["h1D_FRmu_EE_d"]
     Hist_conv = hists["Hist_conv"]
     Hist_prompt = hists["Hist_prompt"]
     Hist_fakes = hists["Hist_fakes"]
@@ -1125,62 +1183,21 @@ def _write_analyzeZX_histograms(hists, Nickname, varName, isData, out_dir="."):
         year_path(out_dir, "Hist_%s_%s_%s.root" % (isData_string, varName, Nickname)),
     )
 
-    h1D_FRel_EE_n = h1D_FRel_EE.Clone()
-    h1D_FRmu_EE_n = h1D_FRmu_EE.Clone()
-    h1D_FRel_EB_n = h1D_FRel_EB.Clone()
-    h1D_FRmu_EB_n = h1D_FRmu_EB.Clone()
-
-    divide_fake_rate(h1D_FRel_EB_n, h1D_FRel_EB_d)
-    divide_fake_rate(h1D_FRel_EE_n, h1D_FRel_EE_d)
-    divide_fake_rate(h1D_FRmu_EB_n, h1D_FRmu_EB_d)
-    divide_fake_rate(h1D_FRmu_EE_n, h1D_FRmu_EE_d)
-
-    h1D_FRel_EB_n.GetYaxis().SetRangeUser(0.01,0.35)
-    h1D_FRel_EE_n.GetYaxis().SetRangeUser(0.01,0.35)
-    h1D_FRmu_EB_n.GetYaxis().SetRangeUser(0.04,0.35)
-    h1D_FRmu_EE_n.GetYaxis().SetRangeUser(0.04,0.35)
-
-    h1D_FRel_EB.SetName("Data_FRel_EB_n")
-    h1D_FRel_EB.Write()
-    h1D_FRel_EE.SetName("Data_FRel_EE_n")
-    h1D_FRel_EE.Write()
-    h1D_FRmu_EB.SetName("Data_FRmu_EB_n")
-    h1D_FRmu_EB.Write()
-    h1D_FRmu_EE.SetName("Data_FRmu_EE_n")
-    h1D_FRmu_EE.Write()
-
-    h1D_FRel_EB_d.SetName("Data_FRel_EB_d")
-    h1D_FRel_EB_d.Write()
-    h1D_FRel_EE_d.SetName("Data_FRel_EE_d")
-    h1D_FRel_EE_d.Write()
-    h1D_FRmu_EB_d.SetName("Data_FRmu_EB_d")
-    h1D_FRmu_EB_d.Write()
-    h1D_FRmu_EE_d.SetName("Data_FRmu_EE_d")
-    h1D_FRmu_EE_d.Write()
-
-    h1D_FRel_EB_n.SetName("Data_FRel_EB")
-    h1D_FRel_EB_n.Write()
-    h1D_FRel_EE_n.SetName("Data_FRel_EE")
-    h1D_FRel_EE_n.Write()
-    h1D_FRmu_EB_n.SetName("Data_FRmu_EB")
-    h1D_FRmu_EB_n.Write()
-    h1D_FRmu_EE_n.SetName("Data_FRmu_EE")
-    h1D_FRmu_EE_n.Write()
+    _write_fr_histograms(hists, tagged=False)
 
     for key in _mass_keys(varName):
         hists[key].Write(key)
 
     SaveRootFile.Close()
 
-    if varName in ("ptl3", "ptl3wide", "mZ1", "mEt", "mEtZWindow"):
+    if varName in STAGE1_VARIABLES:
         for tag, _min_jets, _max_jets in _fr_jet_categories(varName):
-            fr_hists = {}
-            for key in _FR_RAW_KEYS:
-                fr_hists[key] = hists["%s_%s" % (key, tag)]
-            _write_fr_histograms_to_file(
+            fr_hists = {key: hists[f"{key}_{tag}"] for key in _FR_RAW_KEYS}
+            out_file = create_root(
                 stage1_fr_path(out_dir, isData_string, varName, Nickname, tag, for_output=True),
-                fr_hists,
             )
+            _write_fr_histograms(fr_hists, tagged=True)
+            out_file.Close()
 
     SaveRootFile_Types_of_fake = create_root(
         year_path(out_dir, "Hist_ID_%s_%s.root" % (varName, Nickname)),
@@ -1204,7 +1221,7 @@ def _write_analyzeZX_histograms(hists, Nickname, varName, isData, out_dir="."):
 
     SaveRootFile_Types_of_fake.Close()
 
-    if varName in ("ptl3", "ptl3wide", "mZ1", "mEt", "mEtZWindow"):
+    if varName in STAGE1_VARIABLES:
         for tag, _min_jets, _max_jets in _fr_jet_categories(varName):
             tagged_id_file = create_root(
                 stage1_fr_path(out_dir, "ID", varName, Nickname, tag, for_output=True),
@@ -1491,7 +1508,7 @@ def analyzeZX(
             tag, jet_bins_el, jet_bins_mu
         )
 
-    cr_cfg = _cr_plot_config(varName)
+    cr_cfg = m4l_plot_config()
     CR_var_plotHigh = cr_cfg["xmax"]
     CR_var_plotLow = cr_cfg["xmin"]
     CR_var_nBins = cr_cfg["nbins"]
@@ -1701,7 +1718,7 @@ def analyzeZX(
                     PartOriginFromFlav(isData, event, lep_Hindex, FillVar, weight, Hist_prompt[barrel_endcap_region.ME_n], Hist_fakes[barrel_endcap_region.ME_n],Hist_BDfakes[barrel_endcap_region.ME_n], Hist_conv[barrel_endcap_region.ME_n], False)
                     h1D_FRmu_EE.Fill(FillVar, weight)
   
-            if (varName in ("ptl3", "ptl3wide", "mZ1", "mEt", "mEtZWindow")) and TestVar:
+            if varName in STAGE1_VARIABLES and TestVar:
                 n_cleaned = sum(1 for _ in _cleaned_jet_indices(event))
                 for tag, min_jets, max_jets in _fr_jet_categories(varName):
                     if (n_cleaned >= min_jets
@@ -1785,7 +1802,7 @@ def analyzeZX(
                 categories = vbs_categories(
                     event, lep_Hindex, m4l, event.ZLLCand_Z1mass[zllIdx], event.ZLLCand_Z2mass[zllIdx], values
                 ) if VBS else (None,)
-                if VBS and categories:
+                if VBS and categories and "ZZ_KD" in VBS_OBSERVABLES:
                     values["ZZ_KD"] = event.ZLLCand_KD[zllIdx]
                 if failed_z2_positions:
                     region = "3P1F" if len(failed_z2_positions) == 1 else "2P2F"
@@ -1810,7 +1827,7 @@ def analyzeZX(
             categories = vbs_categories(
                 event, lep_Hindex, m4l, event.ZZCand_Z1mass[zzIdx], event.ZZCand_Z2mass[zzIdx], values
             ) if VBS else (None,)
-            if VBS and categories:
+            if VBS and categories and "ZZ_KD" in VBS_OBSERVABLES:
                 values["ZZ_KD"] = event.ZZCand_KD[zzIdx]
             _fill_four_leptons(four_lepton_hists, categories, "4P", idL, isData,
                                event, lep_Hindex, m4l, weight, (), values)

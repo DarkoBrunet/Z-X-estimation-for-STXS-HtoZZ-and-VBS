@@ -1,5 +1,5 @@
 import analyzeZX as campaign
-from analyzeZX import VBS_OBSERVABLES, observable_entries
+from analyzeZX import VBS_OBSERVABLES, observable_entries, _detach_histogram
 from analyzeZX import ELECTRON_ETA_BOUNDARY, mc_lumi, vbs_categories, category_prefix, VBS_CATEGORIES, four_lepton_channel
 from analyzeZX import read_genEventSumw_from_events_tree, sum_genEventSumw_from_chunk_paths, iter_tree_entries, require_inclusive_jet_mask
 import glob
@@ -14,17 +14,7 @@ import ROOT
 # VBS mode
 # ---------------------------------------------------------------------------
 # Use the same four-lepton VBS baseline as Stage 1.
-# Keep this flag in sync with analyzeZX.py.
-# False selects the inclusive H->ZZ workflow and disables VBS jet/m4l cuts.
-VBS = True
-
-
-def _detach_histogram(hist):
-    if hist is None:
-        return None
-    cloned = hist.Clone()
-    cloned.SetDirectory(0)
-    return cloned
+VBS = campaign.VBS
 
 
 _ESTIMATE_SR_KEYS = [
@@ -52,7 +42,7 @@ _SHIFT_KEYS = ["FRshift_%s_%s" % (cr, channel)
 
 
 def _stage2_specs(keys):
-    cfg = _estimate_plot_config("ptl3")
+    cfg = campaign.m4l_plot_config(VBS)
     axes = {"m4l": (cfg["nbins"], cfg["xmin"], cfg["xmax"])}
     if VBS:
         axes.update(VBS_OBSERVABLES)
@@ -91,12 +81,6 @@ def _estimate_partial_name(Nickname, varName, suffix, fr_tag=None):
     return "%s_%s.root" % (_estimate_output_name(Nickname, varName, fr_tag), suffix)
 
 
-def _estimate_plot_config(varName):
-    if VBS:
-        return {"nbins": 51, "xmin": 180.0, "xmax": 1200.0, "bin_width": 20.0}
-    return {"nbins": 40, "xmin": 70.0, "xmax": 870.0, "bin_width": 20.0}
-
-
 def _load_fake_rate_histograms(fake_rate_file):
     fr_file = ROOT.TFile(fake_rate_file, "READ")
     if not fr_file or fr_file.IsZombie():
@@ -105,25 +89,11 @@ def _load_fake_rate_histograms(fake_rate_file):
     if not method or method.GetTitle() != "nested_v1":
         fr_file.Close()
         raise RuntimeError("Regenerate WZ-subtracted rates with WZremoval_from_FR_comp.py: " + fake_rate_file)
-    fr_hists = {}
-    for key, hname in (
-        ("h1D_FRel_EB", "Data_FRel_EB"),
-        ("h1D_FRel_EE", "Data_FRel_EE"),
-        ("h1D_FRmu_EB", "Data_FRmu_EB"),
-        ("h1D_FRmu_EE", "Data_FRmu_EE"),
-    ):
-        hist = fr_file.Get(hname)
-        # Use "not hist" rather than "is None": a missing key yields a null
-        # ROOT pointer (CPyCppyy_NoneType), which is not Python None.
-        if not hist:
-            fr_file.Close()
-            raise RuntimeError("Missing %s in %s" % (hname, fake_rate_file))
-        # Detach the clone from the file directory BEFORE closing the file,
-        # otherwise ROOT deletes it on Close() and we get a null pointer.
-        cloned = hist.Clone()
-        cloned.SetDirectory(0)
-        fr_hists[key] = cloned
-    fr_file.Close()
+    try:
+        fr_hists = {key: campaign.clone_required(fr_file, name)
+                    for key, name in campaign.FR_HIST_NAMES.items()}
+    finally:
+        fr_file.Close()
     return fr_hists
 
 
@@ -590,7 +560,7 @@ def estimateZX_for_tags(tree, Nickname, rates_by_tag, mc_genEventSumw, varName, 
                 if nFailedLeptonsZ2 == 0:
                     continue
                 channel = four_lepton_channel(idL)
-                if VBS:
+                if VBS and "ZZ_KD" in VBS_OBSERVABLES:
                     values["ZZ_KD"] = event.ZLLCand_KD[zllIdx]
                 entries = tuple(observable_entries(values))
 

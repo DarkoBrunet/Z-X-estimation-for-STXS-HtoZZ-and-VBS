@@ -12,14 +12,12 @@ Each mix has noprompt (HF+LF+conv) and leftover-prompt diagnostic variants
 (WZ out of Z+1L, prompt kept in the CR mix). ZZ is omitted from the
 3P1F contribution to the pooled mix and yields.
 
-Set VBS below independently of analyzeZX.VBS:
-  True  -> ZpXVBS2024_results, VBS CR/SR gate, ge1j/ge2j
-  False -> ZplusXpython_HtoZZ2024, inclusive CR, nominal/ge1j/ge2j
+Select the year and analysis mode in configure_campaigns.yaml.
 
 Run:
   python3 composition_perpt_loop.py --test-batches 1
   python3 composition_perpt_loop.py --write-condor-submit --workers 16
-  condor_submit condor_htozz/composition_perpt/composition_perpt.sub
+  condor_submit <submit file printed above>
   python3 composition_perpt_loop.py --merge --workers 16
 """
 
@@ -34,42 +32,25 @@ import csv
 import json
 import math
 import os
-import re
 import sys
 
 import ROOT
-from analyzeZX import ELECTRON_ETA_BOUNDARY
+from analyzeZX import ELECTRON_ETA_BOUNDARY, _chunk_dirname
 from analyzeZX import stage1_fr_path, iter_tree_entries, require_inclusive_jet_mask
 
 
-VBS = True
+VBS = campaign.COMPOSITION_VBS
 CONDOR_BASE = campaign.condor_dir(VBS)
-VBS_DIR = campaign.VBS_DIR
-HTOZZ_DIR = campaign.HTOZZ_DIR
-if VBS:
-    STAGE1_DIR = os.path.join(VBS_DIR, "ROOT_FILES")
-    TRANSFER_BASE = os.path.join(VBS_DIR, "FR_uncertainty_plots")
-    MANIFEST_PATH = campaign.year_path(
-        STAGE1_DIR, "partials_stage1", "stage1_batches_ptl3.json"
-    )
-    OUT_DIR = os.path.join(STAGE1_DIR, "final_numbers")
-    FR_TAGS = campaign.VBS_FR_TAGS
-    NBINS = 51
-    M4L_MIN = 180.0
-    M4L_MAX = 1200.0
-    CONDOR_SUBDIR = "composition_perpt"
-else:
-    STAGE1_DIR = os.path.join(HTOZZ_DIR, "stage1")
-    TRANSFER_BASE = os.path.join(HTOZZ_DIR, "FR_uncertainty_plots")
-    MANIFEST_PATH = campaign.year_path(
-        STAGE1_DIR, "partials", "stage1_batches_ptl3.json"
-    )
-    OUT_DIR = os.path.join(HTOZZ_DIR, "stage2", "final_numbers")
-    FR_TAGS = ("nominal", "ge1j", "ge2j")
-    NBINS = 40
-    M4L_MIN = 70.0
-    M4L_MAX = 870.0
-    CONDOR_SUBDIR = "composition_perpt_htozz"
+ARCHIVE, STAGE1_DIR, STAGE2_DIR = campaign.stage_directories(VBS)
+TRANSFER_BASE = os.path.join(ARCHIVE, "FR_uncertainty_plots")
+MANIFEST_PATH = campaign.year_path(
+    STAGE1_DIR, "partials_stage1" if VBS else "partials", "stage1_batches_ptl3.json"
+)
+OUT_DIR = os.path.join(STAGE2_DIR, "final_numbers")
+FR_TAGS = campaign.VBS_FR_TAGS if VBS else ("nominal", "ge1j", "ge2j")
+MASS_CONFIG = campaign.m4l_plot_config(VBS)
+NBINS, M4L_MIN, M4L_MAX = MASS_CONFIG["nbins"], MASS_CONFIG["xmin"], MASS_CONFIG["xmax"]
+CONDOR_SUBDIR = "composition_perpt" if VBS else "composition_perpt_htozz"
 DATA_FR_FILES = {tag: stage1_fr_path(STAGE1_DIR, "Data", "ptl3", "Data", tag) for tag in FR_TAGS}
 PARTIAL_DIR = os.path.join(OUT_DIR, "composition_perpt_partials")
 MERGED_PATH = campaign.year_path(OUT_DIR, "composition_perpt_mc.root")
@@ -217,13 +198,6 @@ def _build_fr_hists(category):
     return out
 
 
-def _chunk_dirname(chunk_path):
-    path = chunk_path
-    if path.startswith("root://"):
-        path = re.sub(r"^root://[^/]+/*", "/", path)
-    return os.path.basename(os.path.dirname(path))
-
-
 def _sumw_for_chunk(sumw_map, nickname, chunk_path):
     value = sumw_map[nickname]
     if isinstance(value, dict):
@@ -317,7 +291,7 @@ def _fill_file(fpath, nickname, genEventSumw, fr_hists, hists, entry_range=None)
             cr = "3P1F" if nfail == 1 else "2P2F"
             if cr == "3P1F" and not include_3p1f:
                 continue
-            if VBS:
+            if VBS and "ZZ_KD" in campaign.VBS_OBSERVABLES:
                 values["ZZ_KD"] = event.ZLLCand_KD[zllIdx]
             entries = tuple(campaign.observable_entries(values))
             failed = [i for i, fail in ((2, fail3), (3, fail4)) if fail]
